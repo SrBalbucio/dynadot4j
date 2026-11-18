@@ -19,6 +19,11 @@ development.
 | `dynadot4j` | `balbucio.dynadot4j:dynadot4j` | SDK/cliente da API (artefato original, sem mudança de coordenadas) |
 | `dynadot4j-stub` | `balbucio.dynadot4j:dynadot4j-stub` | Fake HTTP em memória da API, para testes e desenvolvimento local |
 
+O artefato `dynadot4j-stub` é thin: use como dependência de teste e chame
+`DynadotStubServer.start()`. O jar executável é publicado com o classifier
+`standalone` (`dynadot4j-stub-<versão>-standalone.jar`); o build local também
+deixa `dynadot4j-stub/target/dynadot4j-stub.jar` pronto para `java -jar`.
+
 ```bash
 mvn test                       # unitários dos dois módulos
 mvn -pl dynadot4j package      # jar do SDK

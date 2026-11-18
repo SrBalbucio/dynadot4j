@@ -13,6 +13,9 @@ mvn -pl dynadot4j-stub -am package
 java -jar dynadot4j-stub/target/dynadot4j-stub.jar --port 9006
 ```
 
+No repositório Maven, o artefato `dynadot4j-stub` é thin (para dependência de teste) e o
+executável é publicado como `dynadot4j-stub-<versão>-standalone.jar` (classifier `standalone`).
+
 Opções: `--host` (default `127.0.0.1`), `--port` (default `9006`, `0` = livre), `--quiet`,
 `--allow-remote` (bind fora de loopback; use com consciência), `--help`.
 
