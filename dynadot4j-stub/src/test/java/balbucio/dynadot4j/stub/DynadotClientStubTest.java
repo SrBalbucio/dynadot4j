@@ -1,0 +1,132 @@
+package balbucio.dynadot4j.stub;
+
+import balbucio.dynadot4j.Dynadot;
+import balbucio.dynadot4j.DynadotConfig;
+import balbucio.dynadot4j.action.DomainRegistration;
+import balbucio.dynadot4j.model.AccountPriceLevel;
+import balbucio.dynadot4j.model.BulkSearchResult;
+import balbucio.dynadot4j.model.DomainInfo;
+import balbucio.dynadot4j.model.Order;
+import balbucio.dynadot4j.model.RegistrantContact;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Exercita o cliente real do dynadot4j contra o stub, que é o principal consumidor
+ * do artefato: se o cliente mudar o contrato, este teste quebra.
+ */
+class DynadotClientStubTest {
+
+    @Test
+    void clientShouldSearchRegisterRenewAndManageDomainThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            List<BulkSearchResult> results = dynadot.getDomainClient()
+                    .searchBulk(List.of("client-stub-test.com", "taken.com"), "USD")
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals(2, results.size());
+            assertTrue(results.get(0).isAvailable());
+            assertFalse(results.get(1).isAvailable());
+            assertEquals(1, results.get(0).getPriceByYearPeriod(1).orElseThrow().getPeriod());
+
+            dynadot.getDomainClient()
+                    .register(new DomainRegistration("client-stub-test.com").withDuration(1))
+                    .get(15, TimeUnit.SECONDS);
+
+            DomainInfo info = dynadot.getDomainClient()
+                    .getDomain("client-stub-test.com")
+                    .get(15, TimeUnit.SECONDS);
+            assertNotNull(info);
+            assertEquals("client-stub-test.com", info.getDomainName());
+            assertNotNull(info.getExpirationDate());
+
+            Long renewed = dynadot.getDomainClient()
+                    .renew("client-stub-test.com", 2, 2026)
+                    .get(15, TimeUnit.SECONDS);
+            assertNotNull(renewed);
+            assertTrue(renewed > System.currentTimeMillis());
+
+            dynadot.getDomainClient()
+                    .setNameservers("client-stub-test.com", List.of("ns1.example.com", "ns2.example.com"))
+                    .get(15, TimeUnit.SECONDS);
+
+            String authCode = dynadot.getDomainClient()
+                    .getTransferAuthCode("client-stub-test.com")
+                    .get(15, TimeUnit.SECONDS);
+            assertTrue(authCode.startsWith("STUB-"));
+
+            assertEquals("stub", dynadot.getAccountClient()
+                    .getAccountInfo()
+                    .get(15, TimeUnit.SECONDS)
+                    .getUsername());
+
+            List<Order> orders = dynadot.getOrderClient()
+                    .getOrderHistory(1, 10)
+                    .get(15, TimeUnit.SECONDS);
+            assertFalse(orders.isEmpty());
+            assertEquals("completed", orders.get(0).getStatus());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void clientShouldCreateAContactThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            RegistrantContact contact = RegistrantContact.builder()
+                    .name("John Stub")
+                    .email("john@stub.test")
+                    .phoneNumber("11999999999")
+                    .phoneCC("55")
+                    .address("Rua de Teste 1")
+                    .city("São Paulo")
+                    .state("SP")
+                    .zip("01000-000")
+                    .country("BR")
+                    .build();
+
+            Integer contactId = dynadot.getContactClient()
+                    .createContact(contact)
+                    .get(15, TimeUnit.SECONDS);
+            assertNotNull(contactId);
+            assertTrue(contactId > 0);
+
+            RegistrantContact loaded = dynadot.getContactClient()
+                    .getContact(contactId)
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals("John Stub", loaded.getName());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+}

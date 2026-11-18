@@ -11,3 +11,56 @@ This is a basic SDK that implements the [Dynadot API](https://www.dynadot.com/do
 development.
 
 > **Important:** Use with caution in production; some features may not yet have been tested.
+
+## Modules
+
+| Module | Coordinates | O que é |
+|---|---|---|
+| `dynadot4j` | `balbucio.dynadot4j:dynadot4j` | SDK/cliente da API (artefato original, sem mudança de coordenadas) |
+| `dynadot4j-stub` | `balbucio.dynadot4j:dynadot4j-stub` | Fake HTTP em memória da API, para testes e desenvolvimento local |
+
+```bash
+mvn test                       # unitários dos dois módulos
+mvn -pl dynadot4j package      # jar do SDK
+mvn -pl dynadot4j-stub -am package # jar executável do stub (target/dynadot4j-stub.jar)
+```
+
+## Testing with the built-in stub
+
+O `dynadot4j-stub` sobe a API REST v2 falsa em `127.0.0.1:9006` (configurável). Ele aceita
+qualquer credencial, mantém domínios/pedidos/contatos em memória e **não fala com a Dynadot**.
+Use somente em testes/desenvolvimento.
+
+```bash
+java -jar dynadot4j-stub/target/dynadot4j-stub.jar --port 9006
+```
+
+Aponte o cliente para o stub:
+
+```java
+DynadotConfig config = DynadotConfig.builder()
+        .apiKey("stub")
+        .apiSecret("stub")
+        .priceLevel(AccountPriceLevel.REGULAR)
+        .endpointUrl("http://localhost:9006")
+        .executorService(executor)
+        .build();
+
+Dynadot dynadot = new Dynadot(config);
+```
+
+Em testes, prefira o modo embutido (porta livre e `close()` garantido):
+
+```java
+try (DynadotStubServer server = DynadotStubServer.start()) {
+    // endpointUrl(server.baseUrl())
+}
+```
+
+Cobertura inicial: `bulk_search`, `search`, `suggestion_search`, `get_tld_price`, `register`,
+`renew`, info do domínio, `nameservers`, parking/forwarding, DNSSEC, lock, `transfer_auth_code`,
+contatos, pedidos e conta. O estado é resetado a cada processo. Para adicionar um endpoint novo,
+implemente a rota e um teste que use o cliente real — o teste quebra se o contrato do SDK mudar.
+
+> O stub escuta em loopback por padrão. `--allow-remote` existe apenas para cenários explícitos
+> (ex.: container), e o processo imprime um banner de aviso.
