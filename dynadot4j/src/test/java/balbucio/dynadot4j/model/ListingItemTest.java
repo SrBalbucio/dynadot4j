@@ -45,6 +45,18 @@ class ListingItemTest {
     }
 
     @Test
+    void shouldParseHugeDomainsAsStringOrBoolean() {
+        ListingItem item = new ListingItem();
+        assertFalse(item.isHugeDomain());
+
+        item.setIsHugeDomains("Yes");
+        assertTrue(item.isHugeDomain());
+
+        item.setIsHugeDomains("No");
+        assertFalse(item.isHugeDomain());
+    }
+
+    @Test
     void responseShouldExposeEmptyListByDefault() {
         assertTrue(new ListingListResponse().getItems().isEmpty());
     }

@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 /**
@@ -21,6 +22,7 @@ import java.util.concurrent.Future;
  *     <li>{@code get_auction_details} -> {@code GET /restful/v2/aftermarket/auctions/{domain_name}?currency=USD}</li>
  *     <li>{@code place_auction_bid} -> {@code POST /restful/v2/aftermarket/auctions/bids/{domain_name}}</li>
  *     <li>{@code get_listings} -> {@code GET /restful/v2/aftermarket/listings}</li>
+ *     <li>{@code delete_other_registrar_domain} -> {@code DELETE /restful/v2/aftermarket/other_registrar/domains/{domain_name}}</li>
  * </ul>
  */
 public class AftermarketClient extends Client {
@@ -113,6 +115,29 @@ public class AftermarketClient extends Client {
 
     public Future<ListingListResponse> getListings(@NonNull String currency, int page, int pageSize) {
         return getListings(currency, page, pageSize, null, null);
+    }
+
+    /**
+     * Remove um domínio de outro registrador da conta na Dynadot.
+     *
+     * <p>Contrato: {@code DELETE /restful/v2/aftermarket/other_registrar/domains/{domain_name}}.
+     * Este comando exige o header {@code X-Signature}.
+     *
+     * @param domainName domínio cadastrado como de outro registrador
+     * @return conclusão da remoção numa promessa
+     */
+    public CompletableFuture<Void> deleteOtherRegistrarDomain(@NonNull String domainName) {
+        if (domainName.isEmpty()) throw new InvalidDomainException(domainName);
+
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        requester.del(getPath("other_registrar/domains/" + domainName)).whenComplete((ignored, ex) -> {
+            if (ex != null) {
+                future.completeExceptionally(ex);
+                return;
+            }
+            future.complete(null);
+        });
+        return future;
     }
 
     private String getPath(String additional) {

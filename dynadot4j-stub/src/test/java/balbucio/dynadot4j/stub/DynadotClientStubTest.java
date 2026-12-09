@@ -129,4 +129,63 @@ class DynadotClientStubTest {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void clientShouldReadAndStartContactKycThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            int contactId = dynadot.getContactClient()
+                    .createContact(RegistrantContact.builder()
+                            .name("Kyc Stub")
+                            .email("kyc@stub.test")
+                            .country("BR")
+                            .build())
+                    .get(15, TimeUnit.SECONDS);
+
+            var before = dynadot.getContactClient()
+                    .getKycInfo(contactId)
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals("NOT_STARTED", before.getKycStatus());
+
+            var started = dynadot.getContactClient()
+                    .createKycRequest(contactId, "individual")
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals("ACTION_REQUIRED", started.getKycStatus());
+            assertNotNull(started.getKycVerificationUrl());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void clientShouldDeleteOtherRegistrarDomainThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            dynadot.getAftermarketClient()
+                    .deleteOtherRegistrarDomain("example.org")
+                    .get(15, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }

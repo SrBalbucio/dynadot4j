@@ -16,6 +16,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -192,6 +193,53 @@ class AftermarketClientTest {
         assertThrows(IllegalArgumentException.class, () -> client.getListings("USD", 1, 20001));
         assertThrows(IllegalArgumentException.class, () -> client.getListings("", 1, 10));
         verifyNoInteractions(requester);
+    }
+
+    @Test
+    void getListingsShouldParseSingleListingItemEnvelope() throws Exception {
+        // A documentação publica às vezes "listing_item" (objeto único) no lugar de
+        // "listing_item_list"; os dois formatos precisam ser aceitos.
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"listing_item":{
+                  "listing_id":9,"domain":"single.com","price":"$19.99",
+                  "is_huge_domains":"No","is_pending_sale_locked":"Yes"
+                }}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        List<ListingItem> items = client.getListings("USD", 1, 10).get().getItems();
+
+        assertEquals(1, items.size());
+        assertEquals("single.com", items.get(0).getDomain());
+        assertTrue(items.get(0).isPendingSaleLocked());
+        assertFalse(items.get(0).isHugeDomain());
+    }
+
+    @Test
+    void deleteOtherRegistrarDomainShouldDeleteCorrectPath() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"code":200,"message":"Success"}
+                """, DynadotHttpResponse.class);
+        when(requester.del(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        assertDoesNotThrow(() -> client.deleteOtherRegistrarDomain("example.com").get());
+
+        verify(requester).del("restful/v2/aftermarket/other_registrar/domains/example.com");
+    }
+
+    @Test
+    void deleteOtherRegistrarDomainShouldRejectEmptyDomain() {
+        assertThrows(balbucio.dynadot4j.exception.InvalidDomainException.class,
+                () -> client.deleteOtherRegistrarDomain(""));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
+    void deleteOtherRegistrarDomainShouldPropagateError() {
+        when(requester.del(anyString()))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("API error")));
+
+        assertThrows(Exception.class, () -> client.deleteOtherRegistrarDomain("example.com").get());
     }
 
     private DynadotHttpResponse listingResponse() {

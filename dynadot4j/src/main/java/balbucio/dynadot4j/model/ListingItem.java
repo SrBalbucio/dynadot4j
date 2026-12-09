@@ -39,6 +39,8 @@ public class ListingItem {
     private Long registrationDateMillis;
     @SerializedName("expiration_date")
     private Long expirationDateMillis;
+    @SerializedName("is_huge_domains")
+    private String isHugeDomains;
 
     /**
      * A API documenta {@code is_pending_sale_locked} como booleano, mas os exemplos
@@ -46,6 +48,15 @@ public class ListingItem {
      */
     public boolean isPendingSaleLocked() {
         return DynadotConvertUtils.asBool(isPendingSaleLocked);
+    }
+
+    /**
+     * Indica se o domínio é tratado como "huge domains" pela Dynadot.
+     * {@code ResponseParameters} declara {@code Boolean}, mas os exemplos retornam
+     * {@code "Yes"}/{@code "No"}; por isso o campo é {@link String} e convertido aqui.
+     */
+    public boolean isHugeDomain() {
+        return DynadotConvertUtils.asBool(isHugeDomains);
     }
 
     public Date getRegistrationDate() {

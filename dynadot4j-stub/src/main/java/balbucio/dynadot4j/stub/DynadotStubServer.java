@@ -186,6 +186,7 @@ public final class DynadotStubServer implements AutoCloseable {
                     case "domains" -> domains(exchange, method, parts, query, body);
                     case "orders" -> orders(exchange, method, parts);
                     case "contacts" -> contacts(exchange, method, parts, body);
+                    case "aftermarket" -> aftermarket(exchange, method, parts);
                     default -> sendError(exchange, 404, "not_found");
                 }
                 return;
@@ -408,6 +409,47 @@ public final class DynadotStubServer implements AutoCloseable {
                 return;
             }
         }
+        if (parts.length >= 5) {
+            int id;
+            try {
+                id = Integer.parseInt(parts[3]);
+            } catch (NumberFormatException exception) {
+                sendError(exchange, 400, "invalid_contact_id");
+                return;
+            }
+            if (state.contacts.get(id) == null) {
+                sendError(exchange, 404, "contact_not_found");
+                return;
+            }
+            switch (parts[4]) {
+                case "get_kyc_info" -> {
+                    if (!method.equals("GET")) {
+                        sendError(exchange, 405, "method_not_allowed");
+                        return;
+                    }
+                    sendOk(exchange, new JSONObject()
+                            .put("kyc_status", "NOT_STARTED")
+                            .put("kyc_verification_url", ""));
+                }
+                case "create_kyc_request" -> {
+                    if (!method.equals("POST")) {
+                        sendError(exchange, 405, "method_not_allowed");
+                        return;
+                    }
+                    String type = body.optString("type", "");
+                    if (type.isEmpty()) {
+                        sendError(exchange, 400, "type_missing");
+                        return;
+                    }
+                    sendOk(exchange, new JSONObject()
+                            .put("kyc_status", "ACTION_REQUIRED")
+                            .put("kyc_verification_url",
+                                    "https://www.dynadot.com/account/kyc_verify.html?code=stub"));
+                }
+                default -> sendError(exchange, 404, "not_found");
+            }
+            return;
+        }
         if (parts.length >= 4) {
             int id;
             try {
@@ -556,6 +598,35 @@ public final class DynadotStubServer implements AutoCloseable {
 
     private static String urlDecode(String value) {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    // ------------------------------------------------------------------ //
+    // Aftermarket
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Rotas suportadas: {@code DELETE /aftermarket/other_registrar/domains/{domain_name}}.
+     * Não há estado persistido para domínios de outros registradores neste stub; a
+     * remoção é idempotente e responde 200.
+     */
+    private void aftermarket(HttpExchange exchange, String method, String[] parts) throws IOException {
+        // restful/v2/aftermarket/other_registrar/domains/{domain_name}
+        if (parts.length == 6
+                && "other_registrar".equals(parts[3])
+                && "domains".equals(parts[4])) {
+            if (!method.equals("DELETE")) {
+                sendError(exchange, 405, "method_not_allowed");
+                return;
+            }
+            String domain = parts[5];
+            if (domain.isBlank()) {
+                sendError(exchange, 400, "domain_name_missing");
+                return;
+            }
+            sendOk(exchange, new JSONObject());
+            return;
+        }
+        sendError(exchange, 404, "not_found");
     }
 
     private static void sendOk(HttpExchange exchange, Object data) throws IOException {

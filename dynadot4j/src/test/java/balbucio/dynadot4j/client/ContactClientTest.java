@@ -133,4 +133,43 @@ class ContactClientTest {
 
         assertThrows(Exception.class, () -> client.deleteContact(1).get());
     }
+
+    @Test
+    void getKycInfoShouldGetCorrectPathAndParseStatus() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"kyc_status":"NOT_STARTED","kyc_verification_url":""}}
+                """, DynadotHttpResponse.class);
+
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        var status = client.getKycInfo(7).get();
+
+        assertNotNull(status);
+        assertEquals("NOT_STARTED", status.getKycStatus());
+        assertEquals("", status.getKycVerificationUrl());
+        verify(requester).get("restful/v2/contacts/7/get_kyc_info");
+    }
+
+    @Test
+    void createKycRequestShouldPostTypeAndParseStatus() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"kyc_status":"ACTION_REQUIRED","kyc_verification_url":"https://example.com/verify"}}
+                """, DynadotHttpResponse.class);
+
+        when(requester.post(anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        var status = client.createKycRequest(7, "individual").get();
+
+        assertEquals("ACTION_REQUIRED", status.getKycStatus());
+        assertEquals("https://example.com/verify", status.getKycVerificationUrl());
+        verify(requester).post(eq("restful/v2/contacts/7/create_kyc_request"), bodyCaptor.capture());
+        assertTrue(bodyCaptor.getValue().contains("\"type\":\"individual\""));
+    }
+
+    @Test
+    void createKycRequestShouldRejectEmptyType() {
+        assertThrows(IllegalArgumentException.class, () -> client.createKycRequest(7, ""));
+        verifyNoInteractions(requester);
+    }
+
 }

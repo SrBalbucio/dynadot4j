@@ -2,9 +2,11 @@ package balbucio.dynadot4j.client;
 
 import balbucio.dynadot4j.Dynadot;
 import balbucio.dynadot4j.model.Contact;
+import balbucio.dynadot4j.model.ContactKycStatus;
 import balbucio.dynadot4j.model.ContactListResponse;
 import balbucio.dynadot4j.model.RegistrantContact;
 import lombok.Getter;
+import lombok.NonNull;
 import org.jetbrains.annotations.Nullable;
 import org.json.JSONObject;
 
@@ -104,6 +106,41 @@ public class ContactClient extends Client {
             future.complete(null);
         });
         return future;
+    }
+
+    /**
+     * Consulta o estado de verificação KYC de um contato.
+     *
+     * <p>Contrato: {@code GET /restful/v2/contacts/{contact_id}/get_kyc_info}.
+     * A resposta traz {@code kyc_status} e, quando aplicável,
+     * {@code kyc_verification_url} (ausente para contas reseller).
+     *
+     * @param contactId identificador do contato
+     * @return estado KYC numa promessa
+     */
+    public Future<ContactKycStatus> getKycInfo(int contactId) {
+        return requester.get(getPath(contactId + "/get_kyc_info"))
+                .thenApply((response) -> response.asClazz(gson, ContactKycStatus.class));
+    }
+
+    /**
+     * Inicia uma solicitação de verificação KYC para um contato.
+     *
+     * <p>Contrato: {@code POST /restful/v2/contacts/{contact_id}/create_kyc_request}
+     * com {@code type} obrigatório ({@code individual} ou {@code enterprise}).
+     * Este comando exige o header {@code X-Signature}.
+     *
+     * @param contactId identificador do contato
+     * @param type      tipo de solicitante ({@code individual} ou {@code enterprise})
+     * @return estado KYC após o início da verificação numa promessa
+     */
+    public Future<ContactKycStatus> createKycRequest(int contactId, @NonNull String type) {
+        if (type.isEmpty()) {
+            throw new IllegalArgumentException("type is required (individual or enterprise).");
+        }
+        JSONObject body = new JSONObject().put("type", type);
+        return requester.post(getPath(contactId + "/create_kyc_request"), body.toString())
+                .thenApply((response) -> response.asClazz(gson, ContactKycStatus.class));
     }
 
     private static String encode(String value) {

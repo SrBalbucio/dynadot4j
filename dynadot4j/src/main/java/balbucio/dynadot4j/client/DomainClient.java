@@ -538,22 +538,6 @@ public class DomainClient extends Client {
     }
 
     /**
-     * Contrato: GET /domains/{domain}/power_search_new com limit (opt), cursor (opt), status (opt).
-     * Resposta em {@code data.domain_result_list} + {@code data.next_cursor}.
-     */
-    public Future<List<BulkSearchResult>> powerSearch(String domainName, @Nullable Integer limit,
-                                                      @Nullable Integer cursor, @Nullable String status) {
-        StringBuilder query = new StringBuilder(domainName + "/power_search_new");
-        List<String> params = new ArrayList<>();
-        if (limit != null) params.add("limit=" + limit);
-        if (cursor != null) params.add("cursor=" + cursor);
-        if (status != null) params.add("status=" + status);
-        if (!params.isEmpty()) query.append("?").append(String.join("&", params));
-        return requester.get(getPath(query.toString()))
-                .thenApply(this::parseBulkResults);
-    }
-
-    /**
      * Contrato: GET /domains com sort/page/page_size/status (opt).
      * Resposta em {@code data.domain_info_list} (+ {@code data.pagination_result}).
      */
