@@ -1,0 +1,8 @@
+# The API watcher compares these baselines byte-for-byte against a freshly
+# normalized fetch, so they must never be rewritten to CRLF on checkout.
+docs/dynadot-api/latest.normalized      text eol=lf
+docs/dynadot-api/latest.normalized.html text eol=lf
+
+# Shell and Python helpers run on Linux CI images.
+scripts/*.sh text eol=lf
+scripts/*.py text eol=lf

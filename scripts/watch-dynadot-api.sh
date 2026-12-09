@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOC_URL="${DYNADOT_API_SPEC_URL:-https://www.dynadot.com/domain/api-document?getCommandInfoData=1&apiVersion=2.0.0}"
+# The per-command contract used to be inlined in the documentation HTML. Dynadot
+# now serves it from a JSON endpoint consumed by the documentation SPA
+# (api-document-data-api). Monitor that contract by default; set
+# DYNADOT_API_SPEC_URL to a legacy HTML/JSON URL only if the endpoint moves.
+DOC_URL="${DYNADOT_API_SPEC_URL:-https://www.dynadot.com/dynadot-vue-api/dynadot-service/api-document-data-api?command=get_api_command_info_data&apiVersion=2.0.0&lang=en}"
+DOC_REFERER="${DYNADOT_API_REFERER:-https://www.dynadot.com/domain/api-document}"
 BASELINE_JSON="${DYNADOT_API_BASELINE:-docs/dynadot-api/latest.normalized}"
 BASELINE_HTML="${DYNADOT_API_BASELINE_HTML:-docs/dynadot-api/latest.normalized.html}"
 WORK_DIR="${DYNADOT_API_WORK_DIR:-target/dynadot-api-watch}"
@@ -37,11 +42,12 @@ echo "Fetching Dynadot API documentation from $DOC_URL"
 curl -fsSL \
   -A "dynadot4j-api-watch/1.0" \
   -H "Accept: application/json, text/html;q=0.9, text/plain;q=0.8, */*;q=0.1" \
+  -H "Referer: $DOC_REFERER" \
   "$DOC_URL" \
   -o "$RAW_PATH"
 
-# Detect the payload format. Dynadot has served this URL both as a
-# machine-readable JSON document and as an HTML (Nuxt SPA) page.
+# Detect the payload format. The contract endpoint returns JSON; the legacy
+# documentation page returned an HTML Nuxt SPA (or, earlier, JSON).
 FORMAT="html"
 if command -v jq >/dev/null 2>&1 && jq -e . "$RAW_PATH" >/dev/null 2>&1; then
   FORMAT="json"
@@ -58,12 +64,12 @@ fi
 echo "Detected payload format: $FORMAT (baseline: $BASELINE_PATH)"
 
 if [[ "$FORMAT" == "json" ]]; then
-  if command -v jq >/dev/null 2>&1; then
-    jq -S . "$RAW_PATH" > "$CURRENT_PATH"
-  elif [[ -n "$PYTHON_BIN" ]]; then
-    "$PYTHON_BIN" -c 'import json, sys; sys.stdout.reconfigure(encoding="utf-8"); data = json.load(open(sys.argv[1], encoding="utf-8", errors="replace")); json.dump(data, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True); print()' "$RAW_PATH" > "$CURRENT_PATH"
+  if [[ -n "$PYTHON_BIN" ]]; then
+    # Extract the contract and mask the live epoch timestamps embedded in the
+    # response demos so consecutive runs compare equal.
+    "$PYTHON_BIN" scripts/normalize-dynadot-contract.py "$RAW_PATH" "$CURRENT_PATH"
   else
-    echo "Cannot normalize JSON payload: neither jq nor python is available." >&2
+    echo "Cannot normalize JSON payload: python is required to mask demo timestamps." >&2
     exit 2
   fi
 elif [[ -n "$PYTHON_BIN" ]]; then
@@ -102,6 +108,9 @@ mv "$TMP_PATH" "$CURRENT_PATH"
 if [[ "$FORMAT" != "json" ]]; then
   perl -0pi -e 's/\b\d{13}\b/0/g' "$CURRENT_PATH"
 fi
+
+# Always write LF so the committed baseline is identical across platforms.
+perl -pi -e 's/\r\n/\n/g' "$CURRENT_PATH"
 
 if [[ "$UPDATE_BASELINE" == "true" ]]; then
   mkdir -p "$(dirname "$BASELINE_PATH")"

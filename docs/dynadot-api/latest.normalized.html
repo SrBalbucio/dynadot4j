@@ -509,26 +509,3 @@ Example
 <Domain Register>
 Change Log History
 Keep track of every change to the Dynadot API.
-October 9, 2025
-v2.0.0
-New Features & Key Changes
-• Sandbox Environment Now Live
-◦ The Sandbox environment is officially launched and available for safe testing and integration validation.
-• Mandatory X-Signature Header for Sensitive Operations
-◦ To enhance security, the X-Signature header is now enforced for all sensitive API commands.
-• (Optional) Machine-Readable API Documentation
-◦ We now support structured, machine-readable API documentation for easier integration with automated tools.
-• Search Access Restricted
-◦ Access to certain search-related endpoints has been restricted for performance and data control reasons.
-• IP whitelisting optimized
-◦ Reseller account no longer required to enter at least 1 IP to use API(RESTful API only)
-API Documentation Improvements
-• Updated version selector on the documentation landing page for easier navigation
-• Unified casing conventions across parameter names
-• Expanded documentation and usage guidance for the bulk_search endpoint
-• Added feature to hide/show side navigation
-Introduced mandatory paging parameters to improve response efficiency and consistency.
-◦ page (integer, required) – Specifies the current page index, starting from 1.
-◦ page_size (integer, required) – Defines the number of items returned per page.
-get_listings
-October 9, 2025
