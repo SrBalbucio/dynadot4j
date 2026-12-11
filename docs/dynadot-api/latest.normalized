@@ -9316,7 +9316,7 @@ SOURCE: json
             "The central registry isn't configured to accept your contact record email address.",
             "The country for this contact record is invalid.",
             "The zip/postal code for this contact record is invalid.",
-            "The contact type value is incorrect for the ID type",
+            "The country code or certificate type of the contact does not meet the requirements (e.g. a Chinese ID 'SFZ' requires country CN)",
             "Unexpected internal server error , please contact our support."
           ],
           "name": "Internal Server Error"
@@ -19144,6 +19144,12 @@ SOURCE: json
     {
       "RequestParameters": [
         {
+          "description": "The display capitalization of domain_name (for example, Example.com). Must match domain_name ignoring case. Defaults to domain_name when omitted or empty. ",
+          "isOptional": true,
+          "parameterName": "domain_camel_case",
+          "parameterType": "String"
+        },
+        {
           "description": "The type of sale you want to set for the domain(s). <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>not_for_sale, marketplace, auction, portfolio_auction, broker_service</span></div>",
           "isOptional": false,
           "parameterName": "for_sale_type",
@@ -19377,6 +19383,7 @@ SOURCE: json
           "category": "String",
           "currency": "String",
           "description": "String",
+          "domain_camel_case": "String",
           "for_sale_type": "String",
           "installment": "String",
           "listing_type": "String",
@@ -22158,25 +22165,25 @@ SOURCE: json
     {
       "RequestParameters": [
         {
-          "description": "Currency of the auction. <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>usd, gbp, eur, inr, pln, zar, ltl, cny, cad, jpy, nzd, rub, aud, mxn, brl, idr, ars, cop, dkk, rsd, hkd, chf, aed, myr, ngn, kes, czk, btc, nok, thb, php, krw</span></div>",
+          "description": "The currency of the auction. <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>usd, gbp, eur, inr, pln, zar, ltl, cny, cad, jpy, nzd, rub, aud, mxn, brl, idr, ars, cop, dkk, rsd, hkd, chf, aed, myr, ngn, kes, czk, btc, nok, thb, php, krw</span></div>",
           "isOptional": false,
           "parameterName": "currency",
           "parameterType": "String"
         },
         {
-          "description": "Multiple values can be provided, separated by ','. <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>expired, user, portfolio, backorder, registrar, registry, registryexpired, premiumuser, preexpiry</span></div>",
+          "description": "The multiple values can be provided, separated by ','. <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>expired, user, portfolio, backorder, registrar, registry, registry_expired, premium_user, pre_expiry</span></div>",
           "isOptional": true,
           "parameterName": "auction_types",
           "parameterType": "List"
         },
         {
-          "description": "Number of records to return per page, and cannot be greater than 100. ",
+          "description": "The number of records to return per page, and cannot be greater than 100. ",
           "isOptional": false,
           "parameterName": "page_size",
           "parameterType": "Integer"
         },
         {
-          "description": "Page index of the records to return, starting from 1. ",
+          "description": "The page index of the records to return, starting from 1. ",
           "isOptional": false,
           "parameterName": "page",
           "parameterType": "Integer"
@@ -22287,103 +22294,103 @@ SOURCE: json
       ],
       "ResponseParameters": [
         {
-          "description": "List of auction details. ",
+          "description": "The list of auction details. ",
           "isOptional": false,
           "parameterName": "auction_detail_info_list",
           "parameterType": "List<Object>",
           "subParameters": [
             {
-              "description": "Auction ID. ",
+              "description": "The auction id of auction. ",
               "isOptional": true,
               "parameterName": "auction_id",
               "parameterType": "Integer"
             },
             {
-              "description": "Domain name in UTF-8. ",
+              "description": "The domain name in UTF-8. ",
               "isOptional": true,
               "parameterName": "domain_name_utf",
               "parameterType": "String"
             },
             {
-              "description": "Current price. ",
+              "description": "The current price. ",
               "isOptional": true,
               "parameterName": "current_price",
               "parameterType": "String"
             },
             {
-              "description": "Currency of the current price. ",
+              "description": "The currency of the current price. ",
               "isOptional": true,
               "parameterName": "currency",
               "parameterType": "String"
             },
             {
-              "description": "Number of bids. ",
+              "description": "The number of bids. ",
               "isOptional": true,
               "parameterName": "bids",
               "parameterType": "Integer"
             },
             {
-              "description": "End time in UTC. ",
+              "description": "The end time in UTC. ",
               "isOptional": true,
               "parameterName": "end_time_utc",
               "parameterType": "String"
             },
             {
-              "description": "End time in timestamp. ",
+              "description": "The end time in timestamp. ",
               "isOptional": true,
               "parameterName": "end_time_stamp",
               "parameterType": "Long"
             },
             {
-              "description": "Revenue. ",
+              "description": "The revenue of auction. ",
               "isOptional": true,
               "parameterName": "revenue",
               "parameterType": "String"
             },
             {
-              "description": "Currency of the revenue. ",
+              "description": "The currency of the revenue. ",
               "isOptional": true,
               "parameterName": "revenue_currency",
               "parameterType": "String"
             },
             {
-              "description": "Number of visitors. ",
+              "description": "The number of visitors. ",
               "isOptional": true,
               "parameterName": "visitors",
               "parameterType": "Long"
             },
             {
-              "description": "Number of inbound links. ",
+              "description": "The number of inbound links. ",
               "isOptional": true,
               "parameterName": "inbound_links",
               "parameterType": "Integer"
             },
             {
-              "description": "Age. ",
+              "description": "The age of the domain. ",
               "isOptional": true,
               "parameterName": "age",
               "parameterType": "Integer"
             },
             {
-              "description": "Auction type. ",
+              "description": "The auction type of auction. <div class='support-desc'><span class='support-title'>Supported values</span><span class='support-values'>expired, user, portfolio, backorder, registrar, registry, registry_expired, premium_user, pre_expiry</span></div>",
               "isOptional": true,
               "parameterName": "auction_type",
               "parameterType": "String"
             },
             {
-              "description": "Number of bidders. ",
+              "description": "The number of bidders. ",
               "isOptional": true,
               "parameterName": "bidders",
               "parameterType": "Integer"
             },
             {
-              "description": "Time left. ",
+              "description": "The time left of auction. ",
               "isOptional": true,
               "parameterName": "time_left",
               "parameterType": "String"
             },
             {
-              "description": "Renewal price. ",
+              "description": "The renewal price. ",
               "isOptional": true,
               "parameterName": "renewal_price",
               "parameterType": "String"
