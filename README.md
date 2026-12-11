@@ -64,8 +64,8 @@ try (DynadotStubServer server = DynadotStubServer.start()) {
 
 Cobertura inicial: `bulk_search`, `search`, `suggestion_search`, `get_tld_price`, `register`,
 `renew`, info do domínio, `nameservers`, parking/forwarding, DNSSEC, lock, `transfer_auth_code`,
-contatos (incluindo KYC), pedidos, conta e remoção de domínio de outro registrador. O estado é
-resetado a cada processo. Para adicionar um endpoint novo, implemente a rota e um teste que use o
+`set_for_sale`, contatos (incluindo KYC), pedidos, conta e remoção de domínio de outro registrador.
+O estado é resetado a cada processo. Para adicionar um endpoint novo, implemente a rota e um teste que use o
 cliente real — o teste quebra se o contrato do SDK mudar.
 
 > O stub escuta em loopback por padrão. `--allow-remote` existe apenas para cenários explícitos

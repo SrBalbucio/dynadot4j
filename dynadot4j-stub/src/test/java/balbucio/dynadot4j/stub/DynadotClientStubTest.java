@@ -2,6 +2,7 @@ package balbucio.dynadot4j.stub;
 
 import balbucio.dynadot4j.Dynadot;
 import balbucio.dynadot4j.DynadotConfig;
+import balbucio.dynadot4j.action.DomainForSale;
 import balbucio.dynadot4j.action.DomainRegistration;
 import balbucio.dynadot4j.model.AccountPriceLevel;
 import balbucio.dynadot4j.model.BulkSearchResult;
@@ -15,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -184,6 +186,36 @@ class DynadotClientStubTest {
             dynadot.getAftermarketClient()
                     .deleteOtherRegistrarDomain("example.org")
                     .get(15, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void clientShouldSetDomainForSaleThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            DomainForSale action = DomainForSale.create("example.com")
+                    .withDomainCamelCase("Example.com")
+                    .withForSaleType("marketplace")
+                    .withListingType("buy_now")
+                    .withDescription("Anúncio de teste")
+                    .withCurrency("USD")
+                    .withPrice("1500");
+
+            assertDoesNotThrow(() -> dynadot.getAftermarketClient()
+                    .setForSale(action)
+                    .get(15, TimeUnit.SECONDS));
         } finally {
             executor.shutdownNow();
         }

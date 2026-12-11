@@ -1,6 +1,7 @@
 package balbucio.dynadot4j.client;
 
 import balbucio.dynadot4j.Dynadot;
+import balbucio.dynadot4j.action.DomainForSale;
 import balbucio.dynadot4j.exception.InvalidDomainException;
 import balbucio.dynadot4j.model.AuctionDetailsResponse;
 import balbucio.dynadot4j.model.AuctionItemDetails;
@@ -22,6 +23,7 @@ import java.util.concurrent.Future;
  *     <li>{@code get_auction_details} -> {@code GET /restful/v2/aftermarket/auctions/{domain_name}?currency=USD}</li>
  *     <li>{@code place_auction_bid} -> {@code POST /restful/v2/aftermarket/auctions/bids/{domain_name}}</li>
  *     <li>{@code get_listings} -> {@code GET /restful/v2/aftermarket/listings}</li>
+ *     <li>{@code set_for_sale} -> {@code PUT /restful/v2/aftermarkets/domains/{domain_name}/for_sales}</li>
  *     <li>{@code delete_other_registrar_domain} -> {@code DELETE /restful/v2/aftermarket/other_registrar/domains/{domain_name}}</li>
  * </ul>
  */
@@ -115,6 +117,25 @@ public class AftermarketClient extends Client {
 
     public Future<ListingListResponse> getListings(@NonNull String currency, int page, int pageSize) {
         return getListings(currency, page, pageSize, null, null);
+    }
+
+    /**
+     * Define (ou remove) a venda de um domínio no aftermarket.
+     *
+     * <p>Contrato: {@code PUT /restful/v2/aftermarkets/domains/{domain_name}/for_sales}.
+     * O contrato publica o segmento no plural ({@code aftermarkets}); os demais comandos
+     * de aftermarket usam {@code aftermarket}. O caminho é mantido exatamente como
+     * documentado pela Dynadot.
+     *
+     * @param action parâmetros do anúncio, incluindo {@code domain_camel_case}
+     * @return conclusão da operação numa promessa
+     */
+    public CompletableFuture<Void> setForSale(@NonNull DomainForSale action) {
+        if (action.getDomainName().isEmpty()) throw new InvalidDomainException(action.getDomainName());
+
+        return requester.put("restful/v2/aftermarkets/domains/" + action.getDomainName() + "/for_sales",
+                        action.toJSON().toString())
+                .thenApply(response -> (Void) null);
     }
 
     /**

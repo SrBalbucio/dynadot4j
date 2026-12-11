@@ -3,11 +3,13 @@ package balbucio.dynadot4j.client;
 import balbucio.dynadot4j.Dynadot;
 import balbucio.dynadot4j.DynadotConfig;
 import balbucio.dynadot4j.DynadotRequester;
+import balbucio.dynadot4j.action.DomainForSale;
 import balbucio.dynadot4j.model.AccountPriceLevel;
 import balbucio.dynadot4j.model.DynadotHttpResponse;
 import balbucio.dynadot4j.model.ListingItem;
 import balbucio.dynadot4j.model.ListingListResponse;
 import com.google.gson.Gson;
+import org.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -213,6 +215,91 @@ class AftermarketClientTest {
         assertEquals("single.com", items.get(0).getDomain());
         assertTrue(items.get(0).isPendingSaleLocked());
         assertFalse(items.get(0).isHugeDomain());
+    }
+
+    @Test
+    void setForSaleShouldPutCorrectPathAndBodyIncludingCamelCase() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"code":"200","message":"OK","data":{}}
+                """, DynadotHttpResponse.class);
+        when(requester.put(anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        DomainForSale action = DomainForSale.create("example.com")
+                .withDomainCamelCase("Example.com")
+                .withForSaleType("marketplace")
+                .withListingType("buy_now")
+                .withDescription("Premium domain")
+                .withCurrency("USD")
+                .withPrice("1500")
+                .withMinimumOfferPrice("1000")
+                .withInstallment("yes")
+                .withMaximumInstallments(12)
+                .withCategory("technology")
+                .withSubCategory("domains")
+                .withAllowSeoIndex(true);
+
+        assertDoesNotThrow(() -> client.setForSale(action).get());
+
+        verify(requester).put(eq("restful/v2/aftermarkets/domains/example.com/for_sales"), bodyCaptor.capture());
+
+        JSONObject body = new JSONObject(bodyCaptor.getValue());
+        assertEquals("Example.com", body.getString("domain_camel_case"));
+        assertEquals("marketplace", body.getString("for_sale_type"));
+        assertEquals("buy_now", body.getString("listing_type"));
+        assertEquals("Premium domain", body.getString("description"));
+        assertEquals("USD", body.getString("currency"));
+        assertEquals("1500", body.getString("price"));
+        assertEquals("1000", body.getString("minimum_offer_price"));
+        assertEquals("yes", body.getString("installment"));
+        assertEquals(12, body.getInt("maximum_installments"));
+        assertEquals("technology", body.getString("category"));
+        assertEquals("domains", body.getString("sub_category"));
+        assertTrue(body.getBoolean("allow_seo_index"));
+    }
+
+    @Test
+    void setForSaleShouldOmitUnsetOptionalFields() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"code":"200","message":"OK","data":{}}
+                """, DynadotHttpResponse.class);
+        when(requester.put(anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        client.setForSale(DomainForSale.create("example.com")
+                .withForSaleType("not_for_sale")
+                .withListingType("buy_now")
+                .withDescription("Off the market")).get();
+
+        verify(requester).put(eq("restful/v2/aftermarkets/domains/example.com/for_sales"), bodyCaptor.capture());
+
+        JSONObject body = new JSONObject(bodyCaptor.getValue());
+        assertEquals("not_for_sale", body.getString("for_sale_type"));
+        assertFalse(body.has("domain_camel_case"));
+        assertFalse(body.has("currency"));
+        assertFalse(body.has("price"));
+        assertFalse(body.has("minimum_offer_price"));
+        assertFalse(body.has("installment"));
+        assertFalse(body.has("maximum_installments"));
+        assertFalse(body.has("category"));
+        assertFalse(body.has("sub_category"));
+        assertFalse(body.has("allow_seo_index"));
+    }
+
+    @Test
+    void setForSaleShouldRejectEmptyDomain() {
+        assertThrows(balbucio.dynadot4j.exception.InvalidDomainException.class,
+                () -> client.setForSale(DomainForSale.create("")));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
+    void setForSaleShouldPropagateError() {
+        when(requester.put(anyString(), anyString()))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("API error")));
+
+        assertThrows(Exception.class, () -> client.setForSale(DomainForSale.create("example.com")
+                .withForSaleType("marketplace")
+                .withListingType("buy_now")
+                .withDescription("x")).get());
     }
 
     @Test

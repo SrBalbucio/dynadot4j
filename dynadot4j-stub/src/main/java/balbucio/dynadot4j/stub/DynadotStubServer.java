@@ -187,6 +187,7 @@ public final class DynadotStubServer implements AutoCloseable {
                     case "orders" -> orders(exchange, method, parts);
                     case "contacts" -> contacts(exchange, method, parts, body);
                     case "aftermarket" -> aftermarket(exchange, method, parts);
+                    case "aftermarkets" -> aftermarkets(exchange, method, parts, body);
                     default -> sendError(exchange, 404, "not_found");
                 }
                 return;
@@ -624,6 +625,39 @@ public final class DynadotStubServer implements AutoCloseable {
                 return;
             }
             sendOk(exchange, new JSONObject());
+            return;
+        }
+        sendError(exchange, 404, "not_found");
+    }
+
+    /**
+     * Rotas suportadas: {@code PUT /aftermarkets/domains/{domain_name}/for_sales}.
+     *
+     * <p>O contrato da Dynadot publica este comando no plural ({@code aftermarkets}),
+     * diferente dos demais comandos de aftermarket. O stub apenas ecoa os dados do
+     * anúncio; não há estado de venda associado ao domínio.
+     */
+    private void aftermarkets(HttpExchange exchange, String method, String[] parts, JSONObject body) throws IOException {
+        // restful/v2/aftermarkets/domains/{domain_name}/for_sales
+        if (parts.length == 6
+                && "domains".equals(parts[3])
+                && "for_sales".equals(parts[5])) {
+            if (!method.equals("PUT")) {
+                sendError(exchange, 405, "method_not_allowed");
+                return;
+            }
+            String domain = parts[4];
+            if (domain.isBlank()) {
+                sendError(exchange, 400, "domain_name_missing");
+                return;
+            }
+            JSONObject data = new JSONObject()
+                    .put("domain_name", domain)
+                    .put("for_sale_type", body.optString("for_sale_type", ""));
+            if (body.has("domain_camel_case")) {
+                data.put("domain_camel_case", body.optString("domain_camel_case", ""));
+            }
+            sendOk(exchange, data);
             return;
         }
         sendError(exchange, 404, "not_found");
