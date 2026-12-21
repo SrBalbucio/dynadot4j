@@ -183,9 +183,40 @@ class WebhookEventTest {
     }
 
     @Test
+    void parseShouldRouteWatchListItemChangedData() {
+        WebhookEvent<?> event = WebhookEvent.parse("""
+                {"event":"watch_list_item_changed","event_id":11,"timestamp":1700000000000,"data":{"type_name":"price_change","price_change":{"account_name":"user","domain_name":"example.com","old_price":"$10","new_price":"$12"}}}
+                """, gson);
+        assertEquals(WebhookEventType.WATCH_LIST_ITEM_CHANGED, event.getEventType());
+        WatchListItemChangedData data = event.getDataAs();
+        assertEquals("price_change", data.getTypeName());
+        assertNotNull(data.getPriceChange());
+        assertEquals("example.com", data.getPriceChange().getDomainName());
+        assertEquals("$10", data.getPriceChange().getOldPrice());
+        assertEquals("$12", data.getPriceChange().getNewPrice());
+    }
+
+    @Test
+    void parseShouldAcceptAlternateWatchListBlockNames() {
+        WebhookEvent<?> event = WebhookEvent.parse("""
+                {"event":"watch_list_item_changed","event_id":12,"timestamp":1700000000000,"data":{"type":"auction_endtime","auction_endtime":{"domain_name":"example.org","is_watch_auction_end":true,"auction_time_left":"1h","auction_time_left_title":"1 hour"},"ns_change":{"account_name":"user","domain_name":"example.org","old_name_servers":"ns1","new_name_servers":"ns2"}}}
+                """, gson);
+        WatchListItemChangedData data = event.getDataAs();
+        assertNotNull(data.getAuctionEndTime());
+        assertEquals("example.org", data.getAuctionEndTime().getDomainName());
+        assertTrue(data.getAuctionEndTime().getIsWatchAuctionEnd());
+        assertEquals("1h", data.getAuctionEndTime().getAuctionTimeLeft());
+        assertNotNull(data.getNameServerChange());
+        assertEquals("ns1", data.getNameServerChange().getOldNameServers());
+        assertEquals("ns2", data.getNameServerChange().getNewNameServers());
+    }
+
+    @Test
     void fromLabelShouldMapAllTypes() {
         assertEquals(WebhookEventType.ORDER_COMPLETED, WebhookEventType.fromLabel("order_completed"));
         assertEquals(WebhookEventType.MAINTENANCE_NOTICE, WebhookEventType.fromLabel("maintenance_notice"));
+        assertEquals(WebhookEventType.WATCH_LIST_ITEM_CHANGED,
+                WebhookEventType.fromLabel("watch_list_item_changed"));
         assertNull(WebhookEventType.fromLabel("unknown"));
     }
 

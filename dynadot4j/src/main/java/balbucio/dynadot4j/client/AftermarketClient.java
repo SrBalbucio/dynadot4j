@@ -6,6 +6,7 @@ import balbucio.dynadot4j.exception.InvalidDomainException;
 import balbucio.dynadot4j.model.AuctionDetailsResponse;
 import balbucio.dynadot4j.model.AuctionItemDetails;
 import balbucio.dynadot4j.model.ListingListResponse;
+import balbucio.dynadot4j.model.OpenAuctionListResponse;
 import lombok.NonNull;
 import org.jetbrains.annotations.Nullable;
 import org.json.JSONObject;
@@ -21,6 +22,7 @@ import java.util.concurrent.Future;
  * <p>Endpoints cobertos (RESTful v2):
  * <ul>
  *     <li>{@code get_auction_details} -> {@code GET /restful/v2/aftermarket/auctions/{domain_name}?currency=USD}</li>
+ *     <li>{@code get_open_auctions} -> {@code GET /restful/v2/aftermarket/auctions/open}</li>
  *     <li>{@code place_auction_bid} -> {@code POST /restful/v2/aftermarket/auctions/bids/{domain_name}}</li>
  *     <li>{@code get_listings} -> {@code GET /restful/v2/aftermarket/listings}</li>
  *     <li>{@code set_for_sale} -> {@code PUT /restful/v2/aftermarkets/domains/{domain_name}/for_sales}</li>
@@ -50,6 +52,65 @@ public class AftermarketClient extends Client {
 
     public Future<AuctionItemDetails> getAuctionDetails(@NonNull String domainName) {
         return getAuctionDetails(domainName, "USD");
+    }
+
+    /**
+     * Lista os leilões abertos do aftermarket.
+     *
+     * <p>Contrato: {@code GET /restful/v2/aftermarket/auctions/open} com
+     * {@code currency}, {@code page} e {@code page_size} obrigatórios.
+     *
+     * @param currency moeda dos valores (ex.: USD, BRL)
+     * @param page     índice da página, começando em 1
+     * @param pageSize itens por página (1 a 100)
+     * @return página de leilões abertos numa promessa
+     */
+    public Future<OpenAuctionListResponse> getOpenAuctions(@NonNull String currency, int page, int pageSize) {
+        return getOpenAuctions(currency, null, null, page, pageSize, null, null);
+    }
+
+    /**
+     * Lista os leilões abertos do aftermarket com filtros opcionais.
+     *
+     * <p>Contrato: {@code GET /restful/v2/aftermarket/auctions/open}. O filtro
+     * {@code is_pre_auction} foi adicionado ao contrato v2: {@code true} traz pré-leilões
+     * de ename/westcn/nameslink sem lances; {@code false} exclui esses casos já com lance;
+     * omitido não aplica filtro.
+     *
+     * @param currency      moeda (ex.: USD, BRL)
+     * @param auctionTypes  tipos de leilão separados por vírgula (opcional)
+     * @param isPreAuction  filtro de pré-leilão (opcional)
+     * @param page          índice da página, começando em 1
+     * @param pageSize      itens por página (1 a 100)
+     * @param sort          ordenação (opcional: {@code revenue_asc}/{@code revenue_desc})
+     * @param hasBids       filtra por leilões com/sem lances (opcional)
+     * @return página de leilões abertos numa promessa
+     */
+    public Future<OpenAuctionListResponse> getOpenAuctions(@NonNull String currency,
+                                                           @Nullable List<String> auctionTypes,
+                                                           @Nullable Boolean isPreAuction,
+                                                           int page, int pageSize,
+                                                           @Nullable String sort,
+                                                           @Nullable Boolean hasBids) {
+        if (currency.isEmpty()) throw new IllegalArgumentException("currency is required.");
+        if (page < 1) throw new IllegalArgumentException("page must start at 1.");
+        if (pageSize < 1 || pageSize > 100) {
+            throw new IllegalArgumentException("page_size must be between 1 and 100.");
+        }
+
+        List<String> params = new ArrayList<>();
+        params.add("currency=" + currency.toUpperCase());
+        if (auctionTypes != null && !auctionTypes.isEmpty()) {
+            params.add("auction_types=" + String.join(",", auctionTypes));
+        }
+        if (isPreAuction != null) params.add("is_pre_auction=" + isPreAuction);
+        params.add("page_size=" + pageSize);
+        params.add("page=" + page);
+        if (sort != null) params.add("sort=" + sort);
+        if (hasBids != null) params.add("has_bids=" + hasBids);
+
+        return requester.get(getPath("auctions/open") + "?" + String.join("&", params))
+                .thenApply(response -> response.asClazz(gson, OpenAuctionListResponse.class));
     }
 
     /**
@@ -98,10 +159,39 @@ public class AftermarketClient extends Client {
     public Future<ListingListResponse> getListings(@NonNull String currency, int page, int pageSize,
                                                    @Nullable Boolean excludePendingSale,
                                                    @Nullable Boolean showOtherRegistrar) {
+        return getListings(currency, page, pageSize, excludePendingSale, showOtherRegistrar,
+                null, null, null);
+    }
+
+    /**
+     * Lista os anúncios públicos do marketplace da Dynadot com filtros de domínio.
+     *
+     * <p>O contrato v2 adicionou os filtros opcionais {@code tlds} (ex.: {@code "com"} ou
+     * {@code "com,net"}), {@code min_length} e {@code max_length}.
+     *
+     * @param currency           moeda dos preços (ex.: USD, BRL)
+     * @param page               índice da página, começando em 1
+     * @param pageSize           itens por página (1 a 20000)
+     * @param excludePendingSale excluir anúncios com venda pendente (opcional)
+     * @param showOtherRegistrar incluir anúncios de outros registradores (opcional)
+     * @param tlds               filtra por TLDs separados por vírgula (opcional)
+     * @param minLength          tamanho mínimo do nome do domínio (opcional)
+     * @param maxLength          tamanho máximo do nome do domínio (opcional)
+     * @return página de anúncios numa promessa
+     */
+    public Future<ListingListResponse> getListings(@NonNull String currency, int page, int pageSize,
+                                                   @Nullable Boolean excludePendingSale,
+                                                   @Nullable Boolean showOtherRegistrar,
+                                                   @Nullable String tlds,
+                                                   @Nullable Integer minLength,
+                                                   @Nullable Integer maxLength) {
         if (currency.isEmpty()) throw new IllegalArgumentException("currency is required.");
         if (page < 1) throw new IllegalArgumentException("page must start at 1.");
         if (pageSize < 1 || pageSize > 20000) {
             throw new IllegalArgumentException("page_size must be between 1 and 20000.");
+        }
+        if (minLength != null && maxLength != null && minLength > maxLength) {
+            throw new IllegalArgumentException("min_length must not be greater than max_length.");
         }
 
         List<String> params = new ArrayList<>();
@@ -110,6 +200,9 @@ public class AftermarketClient extends Client {
         params.add("page_size=" + pageSize);
         if (excludePendingSale != null) params.add("exclude_pending_sale=" + excludePendingSale);
         if (showOtherRegistrar != null) params.add("show_other_registrar=" + showOtherRegistrar);
+        if (tlds != null && !tlds.isBlank()) params.add("tlds=" + tlds);
+        if (minLength != null) params.add("min_length=" + minLength);
+        if (maxLength != null) params.add("max_length=" + maxLength);
 
         return requester.get(getPath("listings") + "?" + String.join("&", params))
                 .thenApply(response -> response.asClazz(gson, ListingListResponse.class));

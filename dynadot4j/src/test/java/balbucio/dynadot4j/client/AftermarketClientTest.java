@@ -303,6 +303,68 @@ class AftermarketClientTest {
     }
 
     @Test
+    void getListingsShouldSendNewFiltersOnlyWhenProvided() throws Exception {
+        DynadotHttpResponse response = listingResponse();
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        client.getListings("USD", 1, 10, null, null, "com,net", 3, 12).get();
+
+        verify(requester).get(eq(
+                "restful/v2/aftermarket/listings?currency=USD&page=1&page_size=10"
+                        + "&tlds=com,net&min_length=3&max_length=12"));
+    }
+
+    @Test
+    void getListingsShouldRejectInvertedLengthRange() {
+        assertThrows(IllegalArgumentException.class,
+                () -> client.getListings("USD", 1, 10, null, null, null, 10, 3));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
+    void getOpenAuctionsShouldSendFiltersIncludingPreAuction() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"auction_detail_info_list":[
+                  {"auction_id":1,"domain_name_utf":"example.com","current_price":"1000","bids":10}
+                ]}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        var auctions = client.getOpenAuctions("USD", List.of("expired", "premium_user"),
+                true, 2, 50, "revenue_desc", false).get();
+
+        verify(requester).get(eq(
+                "restful/v2/aftermarket/auctions/open?currency=USD"
+                        + "&auction_types=expired,premium_user&is_pre_auction=true"
+                        + "&page_size=50&page=2&sort=revenue_desc&has_bids=false"));
+        assertEquals(1, auctions.getItems().size());
+        assertEquals("example.com", auctions.getItems().get(0).getDomainNameUtf());
+        assertEquals(10, auctions.getItems().get(0).getBids());
+    }
+
+    @Test
+    void getOpenAuctionsShouldSendRequiredParamsAndOmitOptionalOnes() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"auction_detail_info_list":[]}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        var auctions = client.getOpenAuctions("usd", 1, 100).get();
+
+        verify(requester).get(eq(
+                "restful/v2/aftermarket/auctions/open?currency=USD&page_size=100&page=1"));
+        assertTrue(auctions.getItems().isEmpty());
+    }
+
+    @Test
+    void getOpenAuctionsShouldRejectInvalidPaging() {
+        assertThrows(IllegalArgumentException.class, () -> client.getOpenAuctions("USD", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> client.getOpenAuctions("USD", 1, 101));
+        assertThrows(IllegalArgumentException.class, () -> client.getOpenAuctions("", 1, 10));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
     void deleteOtherRegistrarDomainShouldDeleteCorrectPath() throws Exception {
         DynadotHttpResponse response = gson.fromJson("""
                 {"code":200,"message":"Success"}

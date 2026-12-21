@@ -8,6 +8,7 @@ import balbucio.dynadot4j.action.DomainTransfer;
 import balbucio.dynadot4j.exception.InvalidDomainException;
 import balbucio.dynadot4j.model.*;
 import com.google.gson.Gson;
+import org.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -126,7 +127,7 @@ class DomainClientTest {
     }
 
     @Test
-    void searchBulkWithTimeoutShouldSendTimeoutAndExposeSourceAndConfidence() throws Exception {
+    void searchBulkShouldExposeSourceAndConfidenceWithoutTimeoutParameter() throws Exception {
         DynadotHttpResponse response = gson.fromJson("""
                 {"data":{"domain_result_list":[
                   {"domain_name":"test.com","available":"Yes","source":"registry","confidence":"high"},
@@ -135,32 +136,13 @@ class DomainClientTest {
                 """, DynadotHttpResponse.class);
         when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
 
-        List<BulkSearchResult> results = client.searchBulk(List.of("test.com", "test.net"), "USD", 10).get();
-
-        verify(requester).get(pathCaptor.capture());
-        assertTrue(pathCaptor.getValue().contains("timeout=10"));
-        assertEquals("registry", results.get(0).getSource());
-        assertEquals("high", results.get(0).getConfidence());
-        assertEquals("busy", results.get(1).getDetailsErrorMessage());
-    }
-
-    @Test
-    void searchBulkWithoutTimeoutShouldNotSendTimeout() throws Exception {
-        DynadotHttpResponse response = gson.fromJson("""
-                {"data":{"domain_result_list":[]}}
-                """, DynadotHttpResponse.class);
-        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
-
-        client.searchBulk(List.of("test.com"), "USD").get();
+        List<BulkSearchResult> results = client.searchBulk(List.of("test.com", "test.net"), "USD").get();
 
         verify(requester).get(pathCaptor.capture());
         assertFalse(pathCaptor.getValue().contains("timeout="));
-    }
-
-    @Test
-    void searchBulkShouldRejectTimeoutOutsideAllowedRange() {
-        assertThrows(IllegalArgumentException.class, () -> client.searchBulk(List.of("test.com"), "USD", 0));
-        assertThrows(IllegalArgumentException.class, () -> client.searchBulk(List.of("test.com"), "USD", 61));
+        assertEquals("registry", results.get(0).getSource());
+        assertEquals("high", results.get(0).getConfidence());
+        assertEquals("busy", results.get(1).getDetailsErrorMessage());
     }
 
     @Test
@@ -615,5 +597,20 @@ class DomainClientTest {
 
         verify(requester).put(eq("restful/v2/domains/example.com/reseller/customer-id"), bodyCaptor.capture());
         assertTrue(bodyCaptor.getValue().contains("\"customer_id\":67890"));
+    }
+
+    @Test
+    void setCnnicPrivacyAutoRenewShouldPostCorrectPathAndBody() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{}}
+                """, DynadotHttpResponse.class);
+        when(requester.post(anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        client.setCnnicPrivacyAutoRenew("example.cn", true).get();
+
+        verify(requester).post(eq("restful/v2/domains/example.cn/cnnic_privacy/renew_option"),
+                bodyCaptor.capture());
+        JSONObject body = new JSONObject(bodyCaptor.getValue());
+        assertTrue(body.getBoolean("enable_auto_renew"));
     }
 }

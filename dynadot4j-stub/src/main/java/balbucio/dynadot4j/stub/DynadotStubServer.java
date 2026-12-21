@@ -186,8 +186,9 @@ public final class DynadotStubServer implements AutoCloseable {
                     case "domains" -> domains(exchange, method, parts, query, body);
                     case "orders" -> orders(exchange, method, parts);
                     case "contacts" -> contacts(exchange, method, parts, body);
-                    case "aftermarket" -> aftermarket(exchange, method, parts);
+                    case "aftermarket" -> aftermarket(exchange, method, parts, query);
                     case "aftermarkets" -> aftermarkets(exchange, method, parts, body);
+                    case "watchlist" -> watchlist(exchange, method, parts, query, body);
                     default -> sendError(exchange, 404, "not_found");
                 }
                 return;
@@ -324,6 +325,25 @@ public final class DynadotStubServer implements AutoCloseable {
                     return;
                 }
                 sendOk(exchange, new JSONObject());
+            }
+            case "cnnic_privacy" -> {
+                if (parts.length >= 6 && "renew_option".equals(parts[5])) {
+                    if (!method.equals("POST")) {
+                        sendError(exchange, 405, "method_not_allowed");
+                        return;
+                    }
+                    if (!body.has("enable_auto_renew")) {
+                        sendError(exchange, 400, "enable_auto_renew_missing");
+                        return;
+                    }
+                    sendOk(exchange, new JSONObject());
+                    return;
+                }
+                if (method.equals("POST") || method.equals("PUT") || method.equals("DELETE")) {
+                    sendOk(exchange, new JSONObject());
+                    return;
+                }
+                sendError(exchange, 405, "method_not_allowed");
             }
             case "dnssec" -> {
                 if (method.equals("GET")) {
@@ -610,7 +630,8 @@ public final class DynadotStubServer implements AutoCloseable {
      * Não há estado persistido para domínios de outros registradores neste stub; a
      * remoção é idempotente e responde 200.
      */
-    private void aftermarket(HttpExchange exchange, String method, String[] parts) throws IOException {
+    private void aftermarket(HttpExchange exchange, String method, String[] parts,
+                             Map<String, String> query) throws IOException {
         // restful/v2/aftermarket/other_registrar/domains/{domain_name}
         if (parts.length == 6
                 && "other_registrar".equals(parts[3])
@@ -627,7 +648,188 @@ public final class DynadotStubServer implements AutoCloseable {
             sendOk(exchange, new JSONObject());
             return;
         }
+        // restful/v2/aftermarket/listings
+        if (parts.length == 4 && "listings".equals(parts[3])) {
+            if (!method.equals("GET")) {
+                sendError(exchange, 405, "method_not_allowed");
+                return;
+            }
+            JSONArray items = new JSONArray();
+            String requestedTlds = query.get("tlds");
+            Set<String> tlds = requestedTlds == null || requestedTlds.isBlank()
+                    ? Set.of()
+                    : new java.util.HashSet<>(java.util.Arrays.asList(requestedTlds.split(",")));
+            int minLength = intQuery(query, "min_length", 0);
+            int maxLength = intQuery(query, "max_length", Integer.MAX_VALUE);
+            for (String domain : List.of("example.com", "example.net", "example.org")) {
+                int dot = domain.lastIndexOf('.');
+                String tld = dot >= 0 ? domain.substring(dot + 1) : "";
+                int length = dot >= 0 ? dot : domain.length();
+                if (!tlds.isEmpty() && !tlds.contains(tld) && !tlds.contains("." + tld)) continue;
+                if (length < minLength || length > maxLength) continue;
+                items.put(new JSONObject()
+                        .put("listing_id", items.length() + 1)
+                        .put("domain", domain)
+                        .put("price", "$12.88"));
+            }
+            sendOk(exchange, new JSONObject()
+                    .put("total", items.length())
+                    .put("listing_item_list", items));
+            return;
+        }
         sendError(exchange, 404, "not_found");
+    }
+
+    private void watchlist(HttpExchange exchange, String method, String[] parts,
+                           Map<String, String> query, JSONObject body) throws IOException {
+        // restful/v2/watchlist/domains
+        if (parts.length < 4 || !"domains".equals(parts[3])) {
+            sendError(exchange, 404, "not_found");
+            return;
+        }
+        if (parts.length == 4) {
+            if (method.equals("POST")) {
+                JSONArray names = body.optJSONArray("domain_name_list");
+                if (names == null || names.isEmpty()) {
+                    sendError(exchange, 400, "domain_name_list_missing");
+                    return;
+                }
+                JSONArray watchIds = new JSONArray();
+                JSONArray existing = new JSONArray();
+                for (int i = 0; i < names.length(); i++) {
+                    String domain = names.optString(i, "").toLowerCase(Locale.ROOT);
+                    if (domain.isEmpty()) continue;
+                    Integer found = null;
+                    for (JSONObject entry : state.watchlist.values()) {
+                        if (domain.equals(entry.optString("domain_name"))) {
+                            found = entry.getInt("watch_id");
+                            break;
+                        }
+                    }
+                    if (found != null) {
+                        existing.put(domain);
+                        continue;
+                    }
+                    int id = state.watchSeq.incrementAndGet();
+                    JSONObject entry = new JSONObject()
+                            .put("watch_id", id)
+                            .put("domain_name", domain)
+                            .put("watch_domain_type", "available")
+                            .put("status", "active")
+                            .put("registrar", "Dynadot")
+                            .put("tld", domain.contains(".")
+                                    ? domain.substring(domain.lastIndexOf('.') + 1) : "")
+                            .put("nameserver_list", new JSONArray())
+                            .put("note", "");
+                    state.watchlist.put(id, entry);
+                    watchIds.put(id);
+                }
+                sendOk(exchange, new JSONObject()
+                        .put("watch_id_list", watchIds)
+                        .put("existing_domain_name_list", existing));
+                return;
+            }
+            if (method.equals("GET")) {
+                JSONArray items = new JSONArray();
+                int total = 0;
+                for (JSONObject entry : state.watchlist.values()) {
+                    if (!matchesWatchlistQuery(entry, query)) continue;
+                    total++;
+                    items.put(entry);
+                }
+                int page = Math.max(1, intQuery(query, "page", 1));
+                int pageSize = Math.max(1, intQuery(query, "page_size", 10));
+                int from = Math.min(items.length(), (page - 1) * pageSize);
+                int to = Math.min(items.length(), from + pageSize);
+                JSONArray pageItems = new JSONArray();
+                for (int i = from; i < to; i++) pageItems.put(items.get(i));
+                sendOk(exchange, new JSONObject()
+                        .put("watch_domain_list", pageItems)
+                        .put("total", total));
+                return;
+            }
+            sendError(exchange, 405, "method_not_allowed");
+            return;
+        }
+
+        int watchId;
+        try {
+            watchId = Integer.parseInt(parts[4]);
+        } catch (NumberFormatException exception) {
+            sendError(exchange, 400, "invalid_watch_id");
+            return;
+        }
+        JSONObject entry = state.watchlist.get(watchId);
+        if (entry == null) {
+            sendError(exchange, 404, "watchlist_domain_not_found");
+            return;
+        }
+        if (parts.length == 5) {
+            switch (method) {
+                case "GET" -> sendOk(exchange, new JSONObject().put("watch_domain", entry));
+                case "PUT" -> {
+                    entry.put("last_updated", Instant.now().toEpochMilli());
+                    sendOk(exchange, new JSONObject());
+                }
+                case "DELETE" -> {
+                    if (!body.has("confirm_delete_backorder")) {
+                        sendError(exchange, 400, "confirm_delete_backorder_missing");
+                        return;
+                    }
+                    state.watchlist.remove(watchId);
+                    sendOk(exchange, new JSONObject());
+                }
+                default -> sendError(exchange, 405, "method_not_allowed");
+            }
+            return;
+        }
+        if (parts.length == 6 && ("active".equals(parts[5]) || "inactive".equals(parts[5]))) {
+            if (!method.equals("PUT")) {
+                sendError(exchange, 405, "method_not_allowed");
+                return;
+            }
+            if ("inactive".equals(parts[5]) && !body.has("confirm_delete_backorder")) {
+                sendError(exchange, 400, "confirm_delete_backorder_missing");
+                return;
+            }
+            entry.put("status", parts[5]);
+            sendOk(exchange, new JSONObject());
+            return;
+        }
+        sendError(exchange, 404, "not_found");
+    }
+
+    private static boolean matchesWatchlistQuery(JSONObject entry, Map<String, String> query) {
+        String domain = entry.optString("domain_name", "");
+        String registrar = query.get("registrar");
+        if (registrar != null && !registrar.isBlank()
+                && !registrar.equalsIgnoreCase(entry.optString("registrar", ""))) return false;
+        String tld = query.get("tld");
+        if (tld != null && !tld.isBlank()) {
+            String normalized = tld.startsWith(".") ? tld.substring(1) : tld;
+            if (!domain.endsWith("." + normalized)) return false;
+        }
+        String type = query.get("watch_domain_type");
+        if (type != null && !type.isBlank() && !"all".equals(type)
+                && !type.equals(entry.optString("watch_domain_type", ""))) return false;
+        String keyWord = query.get("key_word");
+        if (keyWord != null && !keyWord.isBlank()
+                && !domain.contains(keyWord.toLowerCase(Locale.ROOT))) return false;
+        String nameserver = query.get("nameserver");
+        if (nameserver != null && !nameserver.isBlank()) {
+            JSONArray list = entry.optJSONArray("nameserver_list");
+            boolean found = false;
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    if (nameserver.equalsIgnoreCase(list.optString(i))) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) return false;
+        }
+        return true;
     }
 
     /**
@@ -790,8 +992,10 @@ public final class DynadotStubServer implements AutoCloseable {
         private final Map<String, List<String>> nameservers = new ConcurrentHashMap<>();
         private final List<JSONObject> orders = new CopyOnWriteArrayList<>();
         private final Map<Integer, JSONObject> contacts = new ConcurrentHashMap<>();
+        private final Map<Integer, JSONObject> watchlist = new ConcurrentHashMap<>();
         private final AtomicInteger orderSeq = new AtomicInteger(1000);
         private final AtomicInteger contactSeq = new AtomicInteger(1);
+        private final AtomicInteger watchSeq = new AtomicInteger(0);
 
         private State() {
             taken.addAll(DEFAULT_TAKEN);

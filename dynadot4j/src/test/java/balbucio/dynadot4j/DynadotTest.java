@@ -58,10 +58,12 @@ class DynadotTest {
         assertNotNull(dynadot.getDomainClient());
         assertNotNull(dynadot.getContactClient());
         assertNotNull(dynadot.getAccountClient());
+        assertNotNull(dynadot.getWatchlistClient());
 
         assertInstanceOf(DomainClient.class, dynadot.getDomainClient());
         assertInstanceOf(ContactClient.class, dynadot.getContactClient());
         assertInstanceOf(AccountClient.class, dynadot.getAccountClient());
+        assertInstanceOf(balbucio.dynadot4j.client.WatchlistClient.class, dynadot.getWatchlistClient());
     }
 
     @Test

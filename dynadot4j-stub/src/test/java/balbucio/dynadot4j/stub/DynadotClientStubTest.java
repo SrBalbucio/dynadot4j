@@ -192,6 +192,92 @@ class DynadotClientStubTest {
     }
 
     @Test
+    void clientShouldManageWatchlistThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            var added = dynadot.getWatchlistClient()
+                    .addDomains(List.of("watch-one.com", "watch-two.net"))
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals(2, added.getWatchIds().size());
+            int watchId = added.getWatchIds().get(0);
+
+            var listed = dynadot.getWatchlistClient()
+                    .listDomains(balbucio.dynadot4j.action.WatchlistQuery.create().withTld("com"))
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals(1, listed.getTotal());
+            assertEquals("watch-one.com", listed.getItems().get(0).getDomainName());
+
+            var loaded = dynadot.getWatchlistClient()
+                    .getDomain(watchId)
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals(watchId, loaded.getWatchId());
+
+            dynadot.getWatchlistClient().updateDomain(watchId).get(15, TimeUnit.SECONDS);
+            dynadot.getWatchlistClient().setInactive(watchId, true).get(15, TimeUnit.SECONDS);
+            dynadot.getWatchlistClient().setActive(watchId).get(15, TimeUnit.SECONDS);
+            dynadot.getWatchlistClient().removeDomain(watchId, true).get(15, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void clientShouldSetCnnicPrivacyAutoRenewThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            assertDoesNotThrow(() -> dynadot.getDomainClient()
+                    .setCnnicPrivacyAutoRenew("example.cn", true)
+                    .get(15, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void clientShouldListAftermarketWithNewFiltersThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            var listings = dynadot.getAftermarketClient()
+                    .getListings("USD", 1, 10, null, null, "com", 5, 12)
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals(1, listings.getItems().size());
+            assertEquals("example.com", listings.getItems().get(0).getDomain());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void clientShouldSetDomainForSaleThroughTheStub() throws Exception {
         ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
         try (DynadotStubServer server = DynadotStubServer.start(

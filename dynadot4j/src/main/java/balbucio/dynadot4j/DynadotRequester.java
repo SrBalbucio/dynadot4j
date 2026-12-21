@@ -150,8 +150,16 @@ public class DynadotRequester implements Runnable {
         return getResponse(path, Connection.Method.DELETE, requestId, null);
     }
 
+    public CompletableFuture<DynadotHttpResponse> del(String path, UUID requestId, String body) {
+        return getResponse(path, Connection.Method.DELETE, requestId, body);
+    }
+
     public CompletableFuture<DynadotHttpResponse> del(String path) {
         return getResponse(path, Connection.Method.DELETE, UUID.randomUUID(), null);
+    }
+
+    public CompletableFuture<DynadotHttpResponse> del(String path, String body) {
+        return getResponse(path, Connection.Method.DELETE, UUID.randomUUID(), body);
     }
 
     public CompletableFuture<DynadotHttpResponse> get(String path, UUID requestId) {
