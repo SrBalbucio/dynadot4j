@@ -15,7 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.Executors;
 
 @Getter
-public class Dynadot {
+public class Dynadot implements AutoCloseable {
 
     private final DynadotConfig config;
     private final DynadotRequester requester;
@@ -54,6 +54,19 @@ public class Dynadot {
                 .priceLevel(AccountPriceLevel.REGULAR)
                 .executorService(Executors.newSingleThreadScheduledExecutor())
                 .endpointUrl("https://api.dynadot.com")
-                .requestThreads(0);
+                .requestThreads(0)
+                .requestTimeoutMillis(DynadotConfig.DEFAULT_REQUEST_TIMEOUT_MILLIS);
+    }
+
+    /**
+     * Encerra o dispatcher de requisições deste cliente. O executor externo
+     * (quando compartilhado) não é desligado; apenas as tarefas agendadas
+     * deste cliente são canceladas.
+     */
+    @Override
+    public void close() {
+        if (requester != null) {
+            requester.close();
+        }
     }
 }

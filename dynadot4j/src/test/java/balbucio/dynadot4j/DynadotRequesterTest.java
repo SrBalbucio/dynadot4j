@@ -8,8 +8,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class DynadotRequesterTest {
@@ -72,5 +77,42 @@ class DynadotRequesterTest {
                 """;
 
         assertDoesNotThrow(() -> requester.throwFailMessage(response, body));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void closeShouldCancelDispatcherAndRejectNewRequests() throws Exception {
+        ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<Object> scheduled = mock(ScheduledFuture.class);
+        doReturn(scheduled).when(executor)
+                .scheduleWithFixedDelay(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
+
+        Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                .apiKey("key")
+                .apiSecret("secret")
+                .priceLevel(balbucio.dynadot4j.model.AccountPriceLevel.REGULAR)
+                .endpointUrl("https://api.dynadot.com")
+                .executorService(executor)
+                .build());
+
+        dynadot.close();
+
+        verify(scheduled).cancel(false);
+        CompletableFuture<?> pending = dynadot.getRequester().get("restful/v2/accounts/info");
+        assertTrue(pending.isCompletedExceptionally());
+    }
+
+    @Test
+    void throwFailMessageShouldUseFallbackMessageWhenErrorObjectIsMissing() {
+        Connection.Response response = mock(Connection.Response.class);
+        when(response.statusCode()).thenReturn(400);
+        String body = """
+                {"code":400,"message":"Bad Request"}
+                """;
+
+        DynadotHttpException ex = assertThrows(DynadotHttpException.class,
+                () -> requester.throwFailMessage(response, body));
+        assertEquals(400, ex.getStatusCode());
+        assertTrue(ex.getMessage().contains("Bad Request"));
     }
 }

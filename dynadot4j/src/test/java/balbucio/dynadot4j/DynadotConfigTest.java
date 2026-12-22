@@ -43,5 +43,17 @@ class DynadotConfigTest {
         assertSame(customExecutor, config.getExecutorService());
         assertEquals(5, config.getRequestThreads());
         assertTrue(config.isDebug());
+        assertEquals(DynadotConfig.DEFAULT_REQUEST_TIMEOUT_MILLIS, config.getRequestTimeoutMillis());
+    }
+
+    @Test
+    void configShouldAllowCustomRequestTimeout() {
+        DynadotConfig config = Dynadot.createDefault()
+                .apiKey("key")
+                .apiSecret("secret")
+                .requestTimeoutMillis(7_000)
+                .build();
+
+        assertEquals(7_000, config.getRequestTimeoutMillis());
     }
 }

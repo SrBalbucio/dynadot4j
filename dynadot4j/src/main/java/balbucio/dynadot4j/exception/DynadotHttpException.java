@@ -12,7 +12,9 @@ public class DynadotHttpException extends RuntimeException {
     private int statusCode;
 
     public DynadotHttpException(Connection.Response response, JSONObject data, int statusCode) {
-        this("The Dynadot API returned code " + response.statusCode() + ":" + statusCode + " with the message: " + data.getString("description"), response, data, statusCode);
+        this("The Dynadot API returned code " + response.statusCode() + ":" + statusCode
+                        + " with the message: " + (data != null ? data.optString("description", "Unknown error") : "Unknown error"),
+                response, data, statusCode);
     }
 
     public DynadotHttpException(String message, Connection.Response response, JSONObject data, int statusCode) {

@@ -15,42 +15,64 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
-import java.util.LinkedList;
-import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Executa requisições HTTP do SDK com fila thread-safe e rate limiting.
+ *
+ * <p>A implementação anterior criava {@code maxRequestPerSec + requestThreads}
+ * tarefas agendadas para cada cliente (600 no tier Super Bulk), todas fazendo
+ * poll de uma {@link java.util.LinkedList} e compartilhando o mesmo {@link Mac}.
+ * Agora existe um único dispatcher por cliente, fila concorrente, assinatura
+ * com {@code Mac} local e um token bucket simples por nível de conta.</p>
+ */
 @Getter
 public class DynadotRequester implements Runnable {
+
+    private static final long MAX_DISPATCH_INTERVAL_MILLIS = 25;
 
     private final DynadotConfig config;
     private final Dynadot instance;
     private final ScheduledExecutorService executor;
-    private final Queue<Runnable> queue = new LinkedList<>();
+    private final ConcurrentLinkedQueue<PendingRequest> queue = new ConcurrentLinkedQueue<>();
     private final SecretKeySpec key;
-    private final Mac mac;
+    private final AtomicInteger inFlight = new AtomicInteger();
+    private final ScheduledFuture<?> dispatchFuture;
+
+    private final int maxConcurrent;
+    private final double permitsPerSecond;
+
+    // Campos acessados somente pelo dispatcher (tarefa única agendada).
+    private double availableTokens = 1.0;
+    private long lastRefillNanos = System.nanoTime();
+    private volatile boolean closed;
 
     public DynadotRequester(Dynadot instance, DynadotConfig config) throws NoSuchAlgorithmException {
         this.instance = instance;
         this.config = config;
         this.executor = config.getExecutorService();
 
-        if (!config.getEndpointUrl().endsWith("/"))
+        if (!config.getEndpointUrl().endsWith("/")) {
             config.setEndpointUrl(config.getEndpointUrl() + "/");
-
-        try {
-            mac = Mac.getInstance("HmacSHA256");
-            key = new SecretKeySpec(this.config.getApiSecret().trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException(e);
         }
 
-        AccountPriceLevel priceLevel = config.getPriceLevel();
-        for (int i = 0; i < (priceLevel.getMaxRequestPerSec() + config.getRequestThreads()); i++) {
-            this.executor.scheduleWithFixedDelay(this, 1, 700, TimeUnit.MILLISECONDS);
-        }
+        this.key = new SecretKeySpec(config.getApiSecret().trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+
+        AccountPriceLevel priceLevel = config.getPriceLevel() != null ? config.getPriceLevel() : AccountPriceLevel.REGULAR;
+        this.permitsPerSecond = Math.max(1, priceLevel.getMaxRequestPerSec());
+        this.maxConcurrent = Math.max(1, config.getRequestThreads());
+
+        long dispatchInterval = permitsPerSecond >= 100 ? 2 : permitsPerSecond >= 10 ? 5 : MAX_DISPATCH_INTERVAL_MILLIS;
+        this.dispatchFuture = executor.scheduleWithFixedDelay(
+                this::dispatch, 0, dispatchInterval, TimeUnit.MILLISECONDS);
     }
 
     private String getPath(String path) {
@@ -76,6 +98,8 @@ public class DynadotRequester implements Runnable {
                 + (body != null ? body : "");
 
         try {
+            // Mac não é thread-safe: cada requisição usa a própria instância.
+            Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(key);
             byte[] hash = mac.doFinal(stringToSign.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(hash);
@@ -86,9 +110,13 @@ public class DynadotRequester implements Runnable {
 
     public Connection getConnection(String path, Connection.Method method, UUID requestId, String body) {
         String signature = generateSignature(path, requestId, body);
+        int timeoutMillis = config.getRequestTimeoutMillis() > 0
+                ? config.getRequestTimeoutMillis()
+                : DynadotConfig.DEFAULT_REQUEST_TIMEOUT_MILLIS;
 
         Connection connection = Jsoup.connect(getPath(path))
                 .method(method)
+                .timeout(timeoutMillis)
                 .header("Accept", "application/json")
                 .header("Authorization", "Bearer " + this.config.getApiKey().trim())
                 .header("X-Signature", signature)
@@ -110,24 +138,85 @@ public class DynadotRequester implements Runnable {
 
     public CompletableFuture<DynadotHttpResponse> getResponse(String path, Connection.Method method, UUID requestId, String body) {
         CompletableFuture<DynadotHttpResponse> future = new CompletableFuture<>();
+        if (closed) {
+            future.completeExceptionally(new CancellationException("Dynadot requester is closed."));
+            return future;
+        }
 
-        Runnable request = () -> {
-            try {
-                Connection connection = getConnection(path, method, requestId, body);
-                Connection.Response response = connection.execute();
-                String raw = response.body();
-
-                throwFailMessage(response, raw);
-
-                future.complete(this.instance.getGson().fromJson(raw, DynadotHttpResponse.class));
-            } catch (Exception e) {
-                e.printStackTrace();
-                future.completeExceptionally(e);
-            }
-        };
-        queue.offer(request);
-
+        queue.offer(new PendingRequest(path, method, requestId, body, future));
         return future;
+    }
+
+    private void execute(PendingRequest pending) {
+        if (pending.future().isDone()) return;
+
+        try {
+            Connection connection = getConnection(pending.path(), pending.method(), pending.requestId(), pending.body());
+            Connection.Response response = connection.execute();
+            String raw = response.body();
+            throwFailMessage(response, raw);
+            if (!pending.future().isDone()) {
+                pending.future().complete(this.instance.getGson().fromJson(raw, DynadotHttpResponse.class));
+            }
+        } catch (Exception ex) {
+            if (!pending.future().isDone()) {
+                pending.future().completeExceptionally(ex);
+            }
+        }
+    }
+
+    private void refillTokens() {
+        long now = System.nanoTime();
+        long elapsed = now - lastRefillNanos;
+        if (elapsed <= 0) return;
+
+        availableTokens = Math.min(1.0, availableTokens + (elapsed / 1_000_000_000.0) * permitsPerSecond);
+        lastRefillNanos = now;
+    }
+
+    private void dispatch() {
+        if (closed) return;
+
+        refillTokens();
+        while (!closed && inFlight.get() < maxConcurrent && availableTokens >= 1.0) {
+            PendingRequest pending = queue.poll();
+            if (pending == null) break;
+            if (pending.future().isDone()) continue;
+
+            availableTokens -= 1.0;
+            inFlight.incrementAndGet();
+            try {
+                executor.execute(() -> {
+                    try {
+                        execute(pending);
+                    } finally {
+                        inFlight.decrementAndGet();
+                    }
+                });
+            } catch (RejectedExecutionException ex) {
+                inFlight.decrementAndGet();
+                availableTokens = Math.min(1.0, availableTokens + 1.0);
+                pending.future().completeExceptionally(ex);
+                break;
+            }
+        }
+    }
+
+    /**
+     * Encerra o dispatcher e falha requisições ainda na fila. Não desliga o
+     * {@link ScheduledExecutorService}, pois ele pode ser compartilhado entre
+     * vários clientes (ex.: pool de contas do provider).
+     */
+    public void close() {
+        closed = true;
+        if (dispatchFuture != null) {
+            dispatchFuture.cancel(false);
+        }
+
+        PendingRequest pending;
+        while ((pending = queue.poll()) != null) {
+            pending.future().completeExceptionally(new CancellationException("Dynadot requester is closed."));
+        }
     }
 
     public CompletableFuture<DynadotHttpResponse> post(String path, UUID requestId, String body) {
@@ -171,7 +260,6 @@ public class DynadotRequester implements Runnable {
     }
 
     public void throwFailMessage(Connection.Response response, String bodyRaw) {
-
         JSONObject body = new JSONObject(bodyRaw);
 
         if (config.isDebug()) System.out.println(body.toString());
@@ -180,10 +268,15 @@ public class DynadotRequester implements Runnable {
 
         if (statusCode == 200 || statusCode == 201 || statusCode == 202) return;
 
-        JSONObject error = body.getJSONObject("error");
+        JSONObject error = body.optJSONObject("error");
 
-        if (statusCode == 500 && DomainRequiresInvestigationException.matches(error)) {
+        if (statusCode == 500 && error != null && DomainRequiresInvestigationException.matches(error)) {
             throw new DomainRequiresInvestigationException(response, error, statusCode);
+        }
+
+        if (error == null) {
+            error = new JSONObject().put("description",
+                    body.optString("message", "The Dynadot API returned an error."));
         }
 
         switch (response.statusCode()) {
@@ -194,8 +287,15 @@ public class DynadotRequester implements Runnable {
 
     @Override
     public void run() {
-        Runnable runnable = this.queue.poll();
+        dispatch();
+    }
 
-        if (runnable != null) runnable.run();
+    private record PendingRequest(
+            String path,
+            Connection.Method method,
+            UUID requestId,
+            String body,
+            CompletableFuture<DynadotHttpResponse> future
+    ) {
     }
 }
