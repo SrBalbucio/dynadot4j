@@ -85,7 +85,7 @@ class DynadotClientStubTest {
                     .getOrderHistory(1, 10)
                     .get(15, TimeUnit.SECONDS);
             assertFalse(orders.isEmpty());
-            assertEquals("completed", orders.get(0).getStatus());
+            assertTrue("Completed".equalsIgnoreCase(orders.get(0).getStatus()));
         } finally {
             executor.shutdownNow();
         }

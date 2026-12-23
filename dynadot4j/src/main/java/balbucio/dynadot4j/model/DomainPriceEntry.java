@@ -40,26 +40,34 @@ public class DomainPriceEntry {
     }
 
     public double renewalPriceAsDouble() {
-        return DynadotConvertUtils.priceAsDouble(currency, registration);
+        return DynadotConvertUtils.priceAsDouble(currency, orRegistration(renewal));
     }
 
     public BigDecimal renewalPriceAsDecimal() {
-        return DynadotConvertUtils.priceAsDecimal(currency, registration);
+        return DynadotConvertUtils.priceAsDecimal(currency, orRegistration(renewal));
     }
 
     public double transferPriceAsDouble() {
-        return DynadotConvertUtils.priceAsDouble(currency, registration);
+        return DynadotConvertUtils.priceAsDouble(currency, orRegistration(transfer));
     }
 
     public BigDecimal transferPriceAsDecimal() {
-        return DynadotConvertUtils.priceAsDecimal(currency, registration);
+        return DynadotConvertUtils.priceAsDecimal(currency, orRegistration(transfer));
     }
 
     public double restorePriceAsDouble() {
-        return DynadotConvertUtils.priceAsDouble(currency, registration);
+        return DynadotConvertUtils.priceAsDouble(currency, orRegistration(restore));
     }
 
     public BigDecimal restorePriceAsDecimal() {
-        return DynadotConvertUtils.priceAsDecimal(currency, registration);
+        return DynadotConvertUtils.priceAsDecimal(currency, orRegistration(restore));
+    }
+
+    /**
+     * O preço próprio do campo quando o registrador o informa; sem ele, cai no
+     * preço de registro (comportamento histórico para respostas parciais).
+     */
+    private String orRegistration(@Nullable String value) {
+        return value == null || value.isBlank() ? registration : value;
     }
 }

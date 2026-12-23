@@ -111,6 +111,34 @@ class OrderClientTest {
     }
 
     @Test
+    void getOrderStatusShouldParseTheDocumentedSingleOrderShape() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"order_id":1001,"order_status":"Under Investigation",
+                "order_status_item_list":[{"type":"Domain Registration","name":"example.com","duration":1,"cost":"$12.99","status":"Under Investigation"}]}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        var order = client.getOrderStatus("1001").get();
+
+        assertNotNull(order);
+        assertEquals(1001, order.getOrderId());
+        assertEquals("Under Investigation", order.getStatus());
+        assertEquals(1, order.getOrderItems().size());
+        assertEquals("example.com", order.getOrderItems().get(0).getName());
+        assertEquals("1", order.getOrderItems().get(0).getDuration());
+    }
+
+    @Test
+    void getOrderStatusShouldReturnNullWhenTheResponseHasNoOrder() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"code":"200","message":"Success"}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        assertNull(client.getOrderStatus("999").get());
+    }
+
+    @Test
     void getOrderHistoryShouldGetCorrectPath() throws Exception {
         DynadotHttpResponse response = gson.fromJson("""
                 {"data":{"order_list":[{"order_id":456,"submitted_date":2000,"currency":"USD","status":"Completed"}]}}

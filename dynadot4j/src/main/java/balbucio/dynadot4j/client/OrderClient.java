@@ -3,8 +3,8 @@ package balbucio.dynadot4j.client;
 import balbucio.dynadot4j.Dynadot;
 import balbucio.dynadot4j.exception.InvalidDomainException;
 import balbucio.dynadot4j.model.Order;
-import balbucio.dynadot4j.model.OrderListResponse;
 import lombok.NonNull;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -35,17 +35,28 @@ public class OrderClient extends Client {
     /**
      * Recupera os detalhes de um pedido específico.
      *
+     * <p>Aceita as duas formas de resposta: o contrato oficial ({@code data} é o
+     * próprio pedido, com {@code order_status} e {@code order_status_item_list}) e a
+     * lista legada em {@code data.order_list}.</p>
+     *
      * @param orderId id do pedido
-     * @return pedido no estado atual numa promessa
+     * @return pedido no estado atual, ou {@code null} quando não há pedido na resposta
      */
     public Future<Order> getOrderStatus(@NonNull String orderId) {
         if (orderId.isEmpty()) throw new InvalidDomainException(orderId);
 
         return requester.get(getPath(orderId))
                 .thenApply(response -> {
-                    OrderListResponse data = response.asClazz(gson, OrderListResponse.class);
-                    List<Order> orders = data.getOrders();
-                    return orders.isEmpty() ? null : orders.get(0);
+                    JSONObject data = response.asJSON();
+                    if (data.has("order_list")) {
+                        JSONArray orders = data.optJSONArray("order_list");
+                        if (orders == null || orders.isEmpty()) return null;
+                        return gson.fromJson(orders.getJSONObject(0).toString(), Order.class);
+                    }
+                    if (data.has("order_id") || data.has("order_status")) {
+                        return gson.fromJson(data.toString(), Order.class);
+                    }
+                    return null;
                 });
     }
 

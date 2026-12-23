@@ -17,7 +17,7 @@ public class Order {
 
     @SerializedName("order_id")
     private int orderId;
-    @SerializedName("submitted_date")
+    @SerializedName(value = "submitted_date", alternate = {"submitted_time"})
     private long submittedDate;
     private String currency;
     @SerializedName("total_cost")
@@ -26,8 +26,10 @@ public class Order {
     private String totalPaid;
     @SerializedName("payment_method")
     private String paymentMethod;
+    /** {@code status} no histórico; {@code order_status} no contrato do {@code order_get_status}. */
+    @SerializedName(value = "status", alternate = {"order_status"})
     private String status;
-    @SerializedName("order_item_list")
+    @SerializedName(value = "order_item_list", alternate = {"order_item", "order_status_item_list"})
     private List<OrderItem> orderItemList;
 
     public Date getSubmittedDate() {

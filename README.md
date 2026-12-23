@@ -66,8 +66,11 @@ Cobertura inicial: `bulk_search`, `search`, `suggestion_search`, `get_tld_price`
 `renew`, info do domínio, `nameservers`, parking/forwarding, DNSSEC, lock, `transfer_auth_code`,
 CNNIC privacy (incluindo renovação automática), `set_for_sale`, `get_listings` (com filtros de
 TLD/tamanho), watchlist (adicionar, listar, consultar, atualizar, ativar/desativar e remover),
-contatos (incluindo KYC), pedidos, conta e remoção de domínio de outro registrador. O estado é
-resetado a cada processo. Para adicionar um endpoint novo, implemente a rota e um teste que use o
+contatos (incluindo KYC), pedidos (no formato do contrato oficial), conta, remoção de domínio de
+outro registrador e transferência de entrada (`transfer_in`, `transfer_status`, `cancel_transfer`).
+Para testes de consumidores, o stub grava as requisições recebidas e aceita respostas
+scriptadas (`next(...)`: 429, 5xx, atraso, corpo inválido), além de modelar o pedido de
+registro sob análise manual. O estado é resetado a cada processo. Para adicionar um endpoint novo, implemente a rota e um teste que use o
 cliente real — o teste quebra se o contrato do SDK mudar.
 
 > O stub escuta em loopback por padrão. `--allow-remote` existe apenas para cenários explícitos

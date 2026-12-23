@@ -72,6 +72,32 @@ class DomainPriceEntryTest {
     }
 
     @Test
+    void renewalPriceShouldUseRenewalPriceWhenTheRegistrarInformsIt() {
+        DomainPriceEntry entry = createEntry("""
+                {"currency":"USD","unit":"(price/1 year)","registration_price":"$5.00","renewal_price":"$12.00"}
+                """);
+        assertEquals(new BigDecimal("12.00"), entry.renewalPriceAsDecimal());
+        assertEquals(12.00, entry.renewalPriceAsDouble(), 0.001);
+    }
+
+    @Test
+    void transferAndRestorePricesShouldUseTheirOwnFieldsWhenPresent() {
+        DomainPriceEntry entry = createEntry("""
+                {"currency":"USD","unit":"(price/1 year)","registration_price":"$5.00","transfer_price":"$9.00","restore_price":"$40.00"}
+                """);
+        assertEquals(new BigDecimal("9.00"), entry.transferPriceAsDecimal());
+        assertEquals(new BigDecimal("40.00"), entry.restorePriceAsDecimal());
+    }
+
+    @Test
+    void blankRenewalPriceFallsBackToRegistrationPrice() {
+        DomainPriceEntry entry = createEntry("""
+                {"currency":"USD","registration_price":"$7.00","renewal_price":""}
+                """);
+        assertEquals(new BigDecimal("7.00"), entry.renewalPriceAsDecimal());
+    }
+
+    @Test
     void toStringShouldNotThrow() {
         DomainPriceEntry entry = createEntry("""
                 {"currency":"USD","registration_price":"$10.00"}

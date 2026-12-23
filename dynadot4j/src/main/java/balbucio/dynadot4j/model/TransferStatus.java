@@ -14,6 +14,10 @@ public class TransferStatus {
     @SerializedName("transfer_status")
     private String transferStatus;
 
+    /** Motivo da falha informado pelo registrador; vazio quando a transferência não falhou. */
+    @SerializedName("failed_reason")
+    private String failedReason;
+
     @SerializedName("expiration_date")
     private Long expirationDate;
 

@@ -2,6 +2,7 @@ package balbucio.dynadot4j.stub;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.jetbrains.annotations.Nullable;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -22,6 +23,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -77,12 +80,17 @@ public final class DynadotStubServer implements AutoCloseable {
             Map.entry("host", 9.99),
             Map.entry("co", 29.99));
 
+    private static final Set<String> PREMIUM = Set.of("premium.com", "premium.net");
+    private static final Set<String> TERMINAL_TRANSFER = Set.of("Transferred", "Failed", "Cancelled");
+
     private final HttpServer http;
     private final ExecutorService executor;
     private final Config config;
     private final State state = new State();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final String baseUrl;
+    private final List<RecordedRequest> recorded = new CopyOnWriteArrayList<>();
+    private final ConcurrentLinkedQueue<Scripted> scripted = new ConcurrentLinkedQueue<>();
 
     private DynadotStubServer(HttpServer http, ExecutorService executor, Config config) {
         this.http = http;
@@ -122,6 +130,84 @@ public final class DynadotStubServer implements AutoCloseable {
 
     public int port() {
         return http.getAddress().getPort();
+    }
+
+    // ------------------------------------------------------------------ //
+    // Controle de teste: falhas scriptadas e gravação de requisições
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Resposta scriptada para a próxima chamada que casar {@code method} + {@code path}
+     * (path sem query string, com ou sem barra inicial). Permite exercitar recusa
+     * (4xx), limite de requisições (429), erro de servidor (5xx), atraso e corpo
+     * inválido sem depender da Dynadot.
+     */
+    public DynadotStubServer next(String method, String path, Reply reply) {
+        scripted.add(new Scripted(method.toUpperCase(Locale.ROOT), normalizePath(path), reply));
+        return this;
+    }
+
+    /** Todas as requisições recebidas, na ordem de chegada. */
+    public List<RecordedRequest> requests() {
+        return List.copyOf(recorded);
+    }
+
+    public List<RecordedRequest> requests(String method, String path) {
+        String normalizedMethod = method.toUpperCase(Locale.ROOT);
+        String normalizedPath = normalizePath(path);
+        return recorded.stream()
+                .filter(request -> request.method().equals(normalizedMethod) && request.path().equals(normalizedPath))
+                .toList();
+    }
+
+    /** Última requisição recebida para método + path, ou {@code null}. */
+    public RecordedRequest lastRequest(String method, String path) {
+        List<RecordedRequest> matching = requests(method, path);
+        return matching.isEmpty() ? null : matching.get(matching.size() - 1);
+    }
+
+    public void clearRequests() {
+        recorded.clear();
+    }
+
+    /** Quando ligado, {@code register} responde a recusa de análise manual (código 500) e cria o pedido. */
+    public void setRegisterInvestigation(boolean enabled) {
+        state.registerInvestigation = enabled;
+    }
+
+    /** Quando ligado, {@code transfer_in} responde {@code 202 Accepted} em vez de {@code 200 Success}. */
+    public void setTransferResponds202(boolean enabled) {
+        state.transferResponds202 = enabled;
+    }
+
+    public int latestOrderId() {
+        return state.orderSeq.get();
+    }
+
+    public boolean isRegistered(String domain) {
+        return state.registered.contains(domain.toLowerCase(Locale.ROOT));
+    }
+
+    /** Marca o pedido como concluído; pedidos de registro passam a ter o domínio na conta. */
+    public void completeOrder(int orderId) {
+        state.completeOrder(orderId, "Completed");
+    }
+
+    public void setOrderStatus(int orderId, String status) {
+        state.completeOrder(orderId, status);
+    }
+
+    public void setTransferStatus(String domain, String status) {
+        state.setTransferStatus(domain, status, null);
+    }
+
+    /** Conclui a transferência mais recente do domínio: ele passa a pertencer à conta. */
+    public void completeTransfer(String domain) {
+        state.setTransferStatus(domain, "Transferred", null);
+    }
+
+    public void failTransfer(String domain, String reason) {
+        state.setTransferStatus(domain, "Failed", reason);
     }
 
     public void await() {
@@ -180,11 +266,16 @@ public final class DynadotStubServer implements AutoCloseable {
             Map<String, String> query = query(exchange.getRequestURI());
             JSONObject body = readJson(exchange);
 
+            recorded.add(new RecordedRequest(method, path, query, new JSONObject(body.toString()),
+                    exchange.getRequestHeaders().getFirst("X-Request-ID"),
+                    exchange.getRequestHeaders().getFirst("X-Signature") != null));
+            if (applyScripted(exchange, method, path)) return;
+
             if (parts.length >= 3 && "restful".equals(parts[0]) && "v2".equals(parts[1])) {
                 switch (parts[2]) {
                     case "accounts" -> accounts(exchange, method, parts);
                     case "domains" -> domains(exchange, method, parts, query, body);
-                    case "orders" -> orders(exchange, method, parts);
+                    case "orders" -> orders(exchange, method, parts, body);
                     case "contacts" -> contacts(exchange, method, parts, body);
                     case "aftermarket" -> aftermarket(exchange, method, parts, query);
                     case "aftermarkets" -> aftermarkets(exchange, method, parts, body);
@@ -199,6 +290,38 @@ public final class DynadotStubServer implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    private boolean applyScripted(HttpExchange exchange, String method, String path) throws IOException {
+        Scripted next = scripted.peek();
+        if (next == null || !next.matches(method, path)) return false;
+        scripted.poll();
+
+        Reply reply = next.reply();
+        if (reply.delayMillis() > 0) {
+            try {
+                Thread.sleep(reply.delayMillis());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (reply.rawBody() != null) {
+            sendRaw(exchange, reply.httpStatus(), reply.rawBody());
+            return true;
+        }
+        JSONObject payload = new JSONObject().put("code", reply.code()).put("message", reply.message());
+        if (reply.errorDescription() != null) {
+            payload.put("error", new JSONObject().put("description", reply.errorDescription()));
+        }
+        sendJson(exchange, reply.httpStatus(), payload);
+        return true;
+    }
+
+    private static String normalizePath(String path) {
+        String normalized = path == null ? "" : path.trim();
+        if (normalized.startsWith("/")) normalized = normalized.substring(1);
+        while (normalized.endsWith("/")) normalized = normalized.substring(0, normalized.length() - 1);
+        return normalized;
     }
 
     private void accounts(HttpExchange exchange, String method, String[] parts) throws IOException {
@@ -294,6 +417,8 @@ public final class DynadotStubServer implements AutoCloseable {
                 sendOk(exchange, new JSONObject().put("domain_list", suggestions));
             }
             case "register" -> register(exchange, method, domain, body);
+            case "transfer_in" -> transferIn(exchange, method, domain, body);
+            case "transfer_status" -> transferStatus(exchange, method, domain, query);
             case "renew" -> {
                 if (!method.equals("POST")) {
                     sendError(exchange, 405, "method_not_allowed");
@@ -303,21 +428,29 @@ public final class DynadotStubServer implements AutoCloseable {
                 long expiration = Instant.now()
                         .plus(365L * Math.max(1, duration), ChronoUnit.DAYS)
                         .toEpochMilli();
-                state.register(domain);
+                state.markRegistered(domain);
                 sendOk(exchange, new JSONObject().put("expiration_date", expiration));
             }
             case "nameservers" -> {
+                if (method.equals("GET")) {
+                    if (!state.known(domain)) {
+                        sendError(exchange, 404, "Can not find the [domain_name] in the account.");
+                        return;
+                    }
+                    sendOk(exchange, state.nameserverList(domain));
+                    return;
+                }
                 if (!method.equals("PUT")) {
                     sendError(exchange, 405, "method_not_allowed");
                     return;
                 }
                 List<String> nameservers = new ArrayList<>();
-                JSONArray list = body.optJSONArray("name_server_list");
+                JSONArray list = body.optJSONArray("nameserver_list");
                 if (list != null) {
                     for (int i = 0; i < list.length(); i++) nameservers.add(list.optString(i));
                 }
                 state.nameservers.put(domain, nameservers);
-                sendOk(exchange, new JSONObject());
+                sendSuccess(exchange);
             }
             case "parking", "domain_forwarding", "privacy", "contacts" -> {
                 if (!method.equals("PUT") && !method.equals("POST")) {
@@ -379,6 +512,81 @@ public final class DynadotStubServer implements AutoCloseable {
         }
     }
 
+    /**
+     * Contrato: {@code 200/202} sem {@code data}. Regras de erro do contrato
+     * oficial: duração diferente de 1 e auth_code ausente (400), premium sem
+     * {@code transfer_premium} e transferência já em andamento (409). Um auth
+     * code inválido é aceito aqui e falha depois, como no registrador real.
+     */
+    private void transferIn(HttpExchange exchange, String method, String domain, JSONObject body)
+            throws IOException {
+        if (!method.equals("POST")) {
+            sendError(exchange, 405, "method_not_allowed");
+            return;
+        }
+        JSONObject request = body.optJSONObject("domain");
+        if (request == null) {
+            sendError(exchange, 400, "The required parameter domain is missing.");
+            return;
+        }
+        if (request.optInt("duration", 1) != 1) {
+            sendError(exchange, 400, "The value for parameter duration can only be 1.");
+            return;
+        }
+        String authCode = request.optString("auth_code", null);
+        if (authCode == null || authCode.isBlank()) {
+            sendError(exchange, 400, "The required parameter auth_code is missing.");
+            return;
+        }
+        if (PREMIUM.contains(domain) && !body.optBoolean("transfer_premium", false)) {
+            sendError(exchange, 409, "This domain is a premium domain, please specify transfer premium.");
+            return;
+        }
+        if (state.hasTransferInProgress(domain)) {
+            sendError(exchange, 409,
+                    "There is already a transfer request in progress for the domain " + domain + ".");
+            return;
+        }
+
+        long now = Instant.now().toEpochMilli();
+        int orderId = state.orderSeq.incrementAndGet();
+        JSONObject transfer = new JSONObject()
+                .put("order_id", String.valueOf(orderId))
+                .put("transfer_status", "waiting")
+                .put("failed_reason", "")
+                .put("expiration_date", 0)
+                .put("order_created_date", now)
+                .put("order_completed_date", 0);
+        state.transfers.computeIfAbsent(domain, key -> new CopyOnWriteArrayList<>()).add(transfer);
+        state.addOrder(orderId, "transfer", domain, "Processing");
+
+        sendJson(exchange, state.transferResponds202 ? 202 : 200, new JSONObject()
+                .put("code", state.transferResponds202 ? "202" : "200")
+                .put("message", state.transferResponds202 ? "Accepted" : "Success"));
+    }
+
+    /** Contrato: {@code domain_transfer_status_list}; sem pedido em andamento responde 404. */
+    private void transferStatus(HttpExchange exchange, String method, String domain,
+                                Map<String, String> query) throws IOException {
+        if (!method.equals("GET")) {
+            sendError(exchange, 405, "method_not_allowed");
+            return;
+        }
+        String type = query.getOrDefault("transfer_type", "");
+        if (!type.equalsIgnoreCase("in") && !type.equalsIgnoreCase("away")) {
+            sendError(exchange, 400, "The value for parameter transfer_type is invalid.");
+            return;
+        }
+        List<JSONObject> orders = state.transfers.get(domain);
+        if (orders == null || orders.isEmpty()) {
+            sendError(exchange, 404, "Can not find the transferring order in the domain.");
+            return;
+        }
+        JSONArray list = new JSONArray();
+        for (JSONObject order : orders) list.put(new JSONObject(order.toString()));
+        sendOk(exchange, new JSONObject().put("domain_transfer_status_list", list));
+    }
+
     private void register(HttpExchange exchange, String method, String domain, JSONObject body)
             throws IOException {
         if (!method.equals("POST")) {
@@ -390,27 +598,80 @@ public final class DynadotStubServer implements AutoCloseable {
             sendError(exchange, 400, "domain_not_available");
             return;
         }
-        state.register(requested);
+
+        if (state.registerInvestigation) {
+            int orderId = state.orderSeq.incrementAndGet();
+            state.addOrder(orderId, "register", requested, "Under Investigation");
+            sendError(exchange, 500, "Domain requires further investigation: order created " + orderId + ".");
+            return;
+        }
+
+        state.markRegistered(requested);
         long expiration = Instant.now().plus(365, ChronoUnit.DAYS).toEpochMilli();
         sendOk(exchange, new JSONObject()
                 .put("domain_name", requested)
                 .put("expiration_date", expiration));
     }
 
-    private void orders(HttpExchange exchange, String method, String[] parts) throws IOException {
+    /**
+     * {@code GET /orders/{id}} segue o contrato oficial ({@code order_status} e
+     * {@code order_status_item_list} no nível de {@code data}); {@code GET /orders}
+     * devolve {@code order_list}. Um id desconhecido responde sucesso sem dados.
+     */
+    private void orders(HttpExchange exchange, String method, String[] parts, JSONObject body)
+            throws IOException {
+        if (parts.length >= 6) {
+            String action = parts[5];
+            if ("cancel_transfer".equals(action)) {
+                cancelTransfer(exchange, method, parts[3], body);
+                return;
+            }
+            if ("update_transfer_auth_code".equals(action) || "authorize_transfer_away".equals(action)) {
+                sendSuccess(exchange);
+                return;
+            }
+        }
         if (!method.equals("GET")) {
             sendOk(exchange, new JSONObject());
             return;
         }
         if (parts.length >= 4) {
-            String id = parts[3];
-            List<JSONObject> matching = state.orders.stream()
-                    .filter(order -> id.equals(order.optString("order_id")))
-                    .toList();
-            sendOk(exchange, new JSONObject().put("order_list", new JSONArray(matching)));
+            JSONObject order = state.orderById(parts[3]);
+            if (order != null) sendOk(exchange, state.orderStatusView(order));
+            else sendSuccess(exchange);
             return;
         }
-        sendOk(exchange, new JSONObject().put("order_list", new JSONArray(state.orders)));
+        JSONArray list = new JSONArray();
+        for (JSONObject order : state.orders.values()) list.put(new JSONObject(order.toString()));
+        sendOk(exchange, new JSONObject().put("order_list", list));
+    }
+
+    private void cancelTransfer(HttpExchange exchange, String method, String rawOrderId,
+                                JSONObject body) throws IOException {
+        if (!method.equals("POST")) {
+            sendError(exchange, 405, "method_not_allowed");
+            return;
+        }
+        JSONObject order = state.orderById(rawOrderId);
+        if (order == null) {
+            sendError(exchange, 404, "No order found.");
+            return;
+        }
+        String domain = state.orderDomains.get(order.getInt("order_id"));
+        JSONObject transfer = state.latestTransfer(domain);
+        if (transfer == null) {
+            sendError(exchange, 409, "The domain transfer has already started.");
+            return;
+        }
+        String status = transfer.getString("transfer_status");
+        if (TERMINAL_TRANSFER.contains(status)) {
+            sendError(exchange, 409,
+                    "The domain transfer can not be cancelled, transfer status: " + status);
+            return;
+        }
+        state.setTransferStatus(domain, "Cancelled", null);
+        state.completeOrder(order.getInt("order_id"), "Cancelled");
+        sendSuccess(exchange);
     }
 
     private void contacts(HttpExchange exchange, String method, String[] parts, JSONObject body)
@@ -872,11 +1133,37 @@ public final class DynadotStubServer implements AutoCloseable {
                 .put("data", data));
     }
 
-    private static void sendError(HttpExchange exchange, int status, String message) throws IOException {
+    /** Sucesso sem {@code data}, como no contrato de comandos que só devolvem código/mensagem. */
+    private static void sendSuccess(HttpExchange exchange) throws IOException {
+        sendJson(exchange, 200, new JSONObject().put("code", "200").put("message", "Success"));
+    }
+
+    private static void sendRaw(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] payload = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(status, payload.length == 0 ? -1 : payload.length);
+        try (OutputStream output = exchange.getResponseBody()) {
+            output.write(payload);
+        }
+    }
+
+    /** Erro no formato do contrato: {@code code}, {@code message} e {@code error.description}. */
+    private static void sendError(HttpExchange exchange, int status, String description) throws IOException {
         sendJson(exchange, status, new JSONObject()
                 .put("code", String.valueOf(status))
-                .put("message", message)
-                .put("error", new JSONObject().put("message", message)));
+                .put("message", reasonPhrase(status))
+                .put("error", new JSONObject().put("description", description)));
+    }
+
+    private static String reasonPhrase(int status) {
+        return status == 429 ? "Too many requests"
+                : status == 409 ? "Conflict"
+                : status >= 500 ? "Internal Server Error"
+                : status == 401 ? "Unauthorized"
+                : status == 402 ? "Payment Required"
+                : status == 403 ? "Forbidden"
+                : status == 404 ? "Not Found" : "Bad Request";
     }
 
     private static void sendJson(HttpExchange exchange, int status, JSONObject body) throws IOException {
@@ -982,6 +1269,44 @@ public final class DynadotStubServer implements AutoCloseable {
         }
     }
 
+    /**
+     * Resposta scriptada para uma chamada. {@code rawBody} não nulo envia o corpo
+     * literal (ex.: HTML ou JSON inválido) como {@code text/plain}.
+     */
+    public record Reply(int httpStatus, String code, String message, String errorDescription,
+                        long delayMillis, String rawBody) {
+
+        public static Reply error(int status, String description) {
+            return new Reply(status, String.valueOf(status), reasonPhrase(status), description, 0, null);
+        }
+
+        public static Reply rateLimited() {
+            return error(429, "Too many requests. Rate limit exceeded. Please try again after 60 seconds.");
+        }
+
+        public static Reply raw(int status, String body) {
+            return new Reply(status, null, null, null, 0, body);
+        }
+
+        public Reply afterDelay(long millis) {
+            return new Reply(httpStatus, code, message, errorDescription, millis, rawBody);
+        }
+    }
+
+    /** Requisição recebida pelo stub. {@code body} é um JSON vazio quando não há corpo. */
+    public record RecordedRequest(String method, String path, Map<String, String> query, JSONObject body,
+                                  String requestId, boolean signed) {
+        public boolean hasBody() {
+            return body != null && !body.isEmpty();
+        }
+    }
+
+    private record Scripted(String method, String path, Reply reply) {
+        boolean matches(String requestMethod, String requestPath) {
+            return method.equalsIgnoreCase(requestMethod) && path.equals(normalizePath(requestPath));
+        }
+    }
+
     // ------------------------------------------------------------------ //
     // Estado em memória
     // ------------------------------------------------------------------ //
@@ -990,12 +1315,19 @@ public final class DynadotStubServer implements AutoCloseable {
         private final Set<String> taken = ConcurrentHashMap.newKeySet();
         private final Set<String> registered = ConcurrentHashMap.newKeySet();
         private final Map<String, List<String>> nameservers = new ConcurrentHashMap<>();
-        private final List<JSONObject> orders = new CopyOnWriteArrayList<>();
+        /** Pedidos por id, com as chaves do contrato oficial do {@code order_get_history}. */
+        private final ConcurrentSkipListMap<Integer, JSONObject> orders = new ConcurrentSkipListMap<>();
+        private final Map<Integer, String> orderKinds = new ConcurrentHashMap<>();
+        private final Map<Integer, String> orderDomains = new ConcurrentHashMap<>();
+        /** Transferências de entrada por domínio, na ordem de criação. */
+        private final Map<String, List<JSONObject>> transfers = new ConcurrentHashMap<>();
         private final Map<Integer, JSONObject> contacts = new ConcurrentHashMap<>();
         private final Map<Integer, JSONObject> watchlist = new ConcurrentHashMap<>();
         private final AtomicInteger orderSeq = new AtomicInteger(1000);
         private final AtomicInteger contactSeq = new AtomicInteger(1);
         private final AtomicInteger watchSeq = new AtomicInteger(0);
+        private volatile boolean registerInvestigation;
+        private volatile boolean transferResponds202;
 
         private State() {
             taken.addAll(DEFAULT_TAKEN);
@@ -1005,23 +1337,103 @@ public final class DynadotStubServer implements AutoCloseable {
             return taken.contains(domain) || registered.contains(domain);
         }
 
-        private void register(String domain) {
+        /** Põe o domínio na conta com um pedido de registro concluído. */
+        private void markRegistered(String domain) {
             registered.add(domain);
+            addOrder(orderSeq.incrementAndGet(), "register", domain, "Completed");
+        }
+
+        private void addOrder(int orderId, String kind, String domain, String status) {
+            JSONObject item = new JSONObject()
+                    .put("type", "transfer".equals(kind) ? "Domain Transfer" : "Domain Registration")
+                    .put("name", domain)
+                    .put("duration", 1)
+                    .put("cost", "$12.99")
+                    .put("status", status);
             JSONObject order = new JSONObject()
-                    .put("order_id", String.valueOf(orderSeq.incrementAndGet()))
-                    .put("submitted_date", Instant.now().toEpochMilli())
+                    .put("order_id", orderId)
+                    .put("submitted_time", Instant.now().toEpochMilli())
                     .put("currency", "USD")
                     .put("total_cost", "$12.99")
                     .put("total_paid", "$12.99")
                     .put("payment_method", "Account Balance")
-                    .put("status", "completed")
-                    .put("order_item_list", new JSONArray().put(new JSONObject()
-                            .put("type", "domain")
-                            .put("name", domain)
-                            .put("duration", "1 year")
-                            .put("cost", "$12.99")
-                            .put("status", "completed")));
-            orders.add(order);
+                    .put("status", status)
+                    .put("order_item", new JSONArray().put(item));
+            orders.put(orderId, order);
+            orderKinds.put(orderId, kind);
+            orderDomains.put(orderId, domain);
+        }
+
+        private JSONObject orderById(String rawOrderId) {
+            int orderId;
+            try {
+                orderId = Integer.parseInt(rawOrderId);
+            } catch (NumberFormatException exception) {
+                return null;
+            }
+            return orders.get(orderId);
+        }
+
+        /** Forma do {@code order_get_status}: um único pedido em {@code data}. */
+        private JSONObject orderStatusView(JSONObject order) {
+            JSONObject item = order.getJSONArray("order_item").getJSONObject(0);
+            return new JSONObject()
+                    .put("order_id", order.getInt("order_id"))
+                    .put("order_status", order.getString("status"))
+                    .put("order_status_item_list", new JSONArray().put(new JSONObject()
+                            .put("type", item.getString("type"))
+                            .put("name", item.getString("name"))
+                            .put("duration", item.getInt("duration"))
+                            .put("cost", item.getString("cost"))
+                            .put("status", item.getString("status"))));
+        }
+
+        private void completeOrder(int orderId, String status) {
+            JSONObject order = orders.get(orderId);
+            if (order == null) return;
+            order.put("status", status);
+            order.getJSONArray("order_item").getJSONObject(0).put("status", status);
+            if ("register".equals(orderKinds.get(orderId)) && "Completed".equalsIgnoreCase(status)) {
+                registered.add(orderDomains.get(orderId));
+            }
+        }
+
+        private JSONObject latestTransfer(String domain) {
+            List<JSONObject> list = transfers.get(domain);
+            return list == null || list.isEmpty() ? null : list.get(list.size() - 1);
+        }
+
+        private boolean hasTransferInProgress(String domain) {
+            List<JSONObject> list = transfers.get(domain);
+            return list != null && list.stream()
+                    .anyMatch(order -> !TERMINAL_TRANSFER.contains(order.optString("transfer_status")));
+        }
+
+        private void setTransferStatus(String domain, String status, @Nullable String failedReason) {
+            JSONObject transfer = latestTransfer(domain);
+            if (transfer == null) return;
+
+            long now = Instant.now().toEpochMilli();
+            transfer.put("transfer_status", status);
+            if (failedReason != null) transfer.put("failed_reason", failedReason);
+            if (TERMINAL_TRANSFER.contains(status)) transfer.put("order_completed_date", now);
+            if ("Transferred".equals(status)) {
+                // o domínio passa a pertencer à conta, sem criar um pedido de registro
+                transfer.put("expiration_date", now + 365L * 24 * 60 * 60 * 1000);
+                registered.add(domain);
+            }
+            completeOrder(Integer.parseInt(transfer.getString("order_id")),
+                    "Transferred".equals(status) ? "Completed" : status);
+        }
+
+        private JSONObject nameserverList(String domain) {
+            List<String> servers = nameservers.getOrDefault(domain,
+                    List.of("ns1.dynadot.com", "ns2.dynadot.com"));
+            JSONArray list = new JSONArray();
+            for (String server : servers) {
+                list.put(new JSONObject().put("server_name", server).put("ip_list", new JSONArray()));
+            }
+            return new JSONObject().put("glue_type", "").put("nameserver_list", list);
         }
 
         private JSONObject info(String domain) {
