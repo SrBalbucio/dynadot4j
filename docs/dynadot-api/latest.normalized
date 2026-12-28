@@ -2003,10 +2003,10 @@ SOURCE: json
       "RequestParameters": [],
       "ResponseDemoList": {
         "200": {
-          "responseDemoJson": "{\n  \"code\": 200,\n  \"message\": \"Success\",\n  \"data\": {\n    \"appraisal_price\": \"$123\"\n  }\n}",
-          "responseDemoJsonStructure": "{\n  \"code\": \"Integer\",\n  \"message\": \"String\",\n  \"data\": {\n    \"appraisal_price\": \"String\"\n  }\n}",
-          "responseDemoXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response>\n  <Status>\n    <Code>200</Code>\n    <Message>Success</Message>\n  </Status>\n  <Data>\n    <AppraisalPrice>$123</AppraisalPrice>\n  </Data>\n</Response>",
-          "responseDemoXmlStructure": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response>\n  <Status>\n    <Code>Integer</Code>\n    <Message>String</Message>\n  </Status>\n  <Data>\n    <AppraisalPrice>String</AppraisalPrice>\n  </Data>\n</Response>"
+          "responseDemoJson": "{\n  \"code\": 200,\n  \"message\": \"Success\",\n  \"data\": {\n    \"appraisal_price\": \"$5562\",\n    \"minimum_valuation\": \"$1516\",\n    \"maximum_valuation\": \"$8090\",\n    \"type\": \"normal\"\n  }\n}",
+          "responseDemoJsonStructure": "{\n  \"code\": \"Integer\",\n  \"message\": \"String\",\n  \"data\": {\n    \"appraisal_price\": \"String\",\n    \"minimum_valuation\": \"String\",\n    \"maximum_valuation\": \"String\",\n    \"type\": \"String\"\n  }\n}",
+          "responseDemoXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response>\n  <Status>\n    <Code>200</Code>\n    <Message>Success</Message>\n  </Status>\n  <Data>\n    <AppraisalPrice>$5562</AppraisalPrice>\n    <MinimumValuation>$1516</MinimumValuation>\n    <MaximumValuation>$8090</MaximumValuation>\n    <Type>normal</Type>\n  </Data>\n</Response>",
+          "responseDemoXmlStructure": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response>\n  <Status>\n    <Code>Integer</Code>\n    <Message>String</Message>\n  </Status>\n  <Data>\n    <AppraisalPrice>String</AppraisalPrice>\n    <MinimumValuation>String</MinimumValuation>\n    <MaximumValuation>String</MaximumValuation>\n    <Type>String</Type>\n  </Data>\n</Response>"
         },
         "400": {
           "responseDemoJson": "{\n  \"code\": 400,\n  \"message\": \"Bad Request\",\n  \"error\": {\n    \"description\": \"The required parameter [domain_name] is missing.\"\n  }\n}",
@@ -2089,6 +2089,24 @@ SOURCE: json
           "description": "The appraisal price for the domain. ",
           "isOptional": true,
           "parameterName": "appraisal_price",
+          "parameterType": "String"
+        },
+        {
+          "description": "The minimum valuation for the domain. ",
+          "isOptional": true,
+          "parameterName": "minimum_valuation",
+          "parameterType": "String"
+        },
+        {
+          "description": "The maximum valuation for the domain. ",
+          "isOptional": true,
+          "parameterName": "maximum_valuation",
+          "parameterType": "String"
+        },
+        {
+          "description": "The appraisal type: normal or low. ",
+          "isOptional": true,
+          "parameterName": "type",
           "parameterType": "String"
         }
       ],
@@ -3079,6 +3097,7 @@ SOURCE: json
             ".AI domains require a minimum registration period of 2 years for new registrations.",
             ".PT domains can only be registered for a term of 1 or 3 or 5 years",
             "No matching language, charset problem.",
+            "The registrant contact for example.web must match the registrant of the matching example.com domain. Please update the registrant contact and try again.",
             ".LT contact missing orgcode.",
             "The zip/postal code for this contact record is invalid."
           ],
@@ -21331,7 +21350,6 @@ SOURCE: json
           "code": 403,
           "errors": [
             "The feature is currently not available to reseller accounts.",
-            "The feature is currently not available to reseller accounts.",
             "Your account is unable to submit any new buy_expired_closeout_domain requests."
           ],
           "name": "Forbidden"
@@ -23478,7 +23496,7 @@ SOURCE: json
           "parameterType": "List"
         },
         {
-          "description": "Pre-auction filter. true: from ename/westcn/nameslink with no bids; false: not from those platforms or already bid on; omitted: no filter. ",
+          "description": "Pre-auction filter. ",
           "isOptional": true,
           "parameterName": "is_pre_auction",
           "parameterType": "Boolean"
@@ -23701,6 +23719,12 @@ SOURCE: json
               "isOptional": true,
               "parameterName": "renewal_price",
               "parameterType": "String"
+            },
+            {
+              "description": "is Pre-auction. ",
+              "isOptional": true,
+              "parameterName": "is_pre_auction",
+              "parameterType": "Boolean"
             }
           ]
         }
@@ -29477,6 +29501,33 @@ SOURCE: json
             "identity": "String",
             "phone": "String"
           }
+        },
+        "event": "String",
+        "event_id": "Integer",
+        "timestamp": "Long"
+      },
+      "supportApiSandbox": "false"
+    },
+    {
+      "RequestParameters": [
+        {
+          "description": "The abuse type. ",
+          "isOptional": false,
+          "parameterName": "abuse_type",
+          "parameterType": "String"
+        },
+        {
+          "description": "The abuse domain. ",
+          "isOptional": false,
+          "parameterName": "domain_name",
+          "parameterType": "String"
+        }
+      ],
+      "eventName": "abuse_submitted",
+      "requestDemoJson": {
+        "data": {
+          "abuse_type": "String",
+          "domain_name": "String"
         },
         "event": "String",
         "event_id": "Integer",
