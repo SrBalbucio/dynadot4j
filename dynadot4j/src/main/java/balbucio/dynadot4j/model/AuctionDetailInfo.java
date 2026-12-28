@@ -45,4 +45,6 @@ public class AuctionDetailInfo {
     @SerializedName("inbound_links")
     private Long inboundLinks;
     private Integer age;
+    @SerializedName("is_pre_auction")
+    private Boolean isPreAuction;
 }

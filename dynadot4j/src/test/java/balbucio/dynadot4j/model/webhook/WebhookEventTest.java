@@ -212,11 +212,25 @@ class WebhookEventTest {
     }
 
     @Test
+    void parseShouldRouteAbuseSubmittedData() {
+        WebhookEvent<?> event = WebhookEvent.parse("""
+                {"event":"abuse_submitted","event_id":12,"timestamp":1700000000000,"data":{"abuse_type":"phishing","domain_name":"example.com"}}
+                """, gson);
+        assertEquals(WebhookEventType.ABUSE_SUBMITTED, event.getEventType());
+        AbuseSubmittedData data = event.getDataAs();
+        assertNotNull(data);
+        assertEquals("phishing", data.getAbuseType());
+        assertEquals("example.com", data.getDomainName());
+    }
+
+    @Test
     void fromLabelShouldMapAllTypes() {
         assertEquals(WebhookEventType.ORDER_COMPLETED, WebhookEventType.fromLabel("order_completed"));
         assertEquals(WebhookEventType.MAINTENANCE_NOTICE, WebhookEventType.fromLabel("maintenance_notice"));
         assertEquals(WebhookEventType.WATCH_LIST_ITEM_CHANGED,
                 WebhookEventType.fromLabel("watch_list_item_changed"));
+        assertEquals(WebhookEventType.ABUSE_SUBMITTED,
+                WebhookEventType.fromLabel("abuse_submitted"));
         assertNull(WebhookEventType.fromLabel("unknown"));
     }
 

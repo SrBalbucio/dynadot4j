@@ -613,4 +613,30 @@ class DomainClientTest {
         JSONObject body = new JSONObject(bodyCaptor.getValue());
         assertTrue(body.getBoolean("enable_auto_renew"));
     }
+
+    @Test
+    void getDomainAppraisalDetailsShouldParseAllContractFields() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"appraisal_price":"$5562","minimum_valuation":"$1516","maximum_valuation":"$8090","type":"normal"}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        DomainAppraisalResponse result = client.getDomainAppraisalDetails("example.com").get();
+
+        assertEquals("$5562", result.getAppraisalPrice());
+        assertEquals("$1516", result.getMinimumValuation());
+        assertEquals("$8090", result.getMaximumValuation());
+        assertEquals("normal", result.getType());
+        verify(requester).get("restful/v2/domains/example.com/appraisal");
+    }
+
+    @Test
+    void getDomainAppraisalShouldKeepReturningAppraisalPrice() throws Exception {
+        DynadotHttpResponse response = gson.fromJson("""
+                {"data":{"appraisal_price":"$5562","minimum_valuation":"$1516","maximum_valuation":"$8090","type":"normal"}}
+                """, DynadotHttpResponse.class);
+        when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
+
+        assertEquals("$5562", client.getDomainAppraisal("example.com").get());
+    }
 }

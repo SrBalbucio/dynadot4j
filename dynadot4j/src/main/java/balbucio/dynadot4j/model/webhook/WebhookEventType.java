@@ -20,7 +20,8 @@ public enum WebhookEventType {
     DOMAIN_SUSPENSION_STATUS_CHANGED("domain_suspension_status_changed", DomainSuspensionStatusChangedData.class),
     MAINTENANCE_NOTICE("maintenance_notice", MaintenanceNoticeData.class),
     CONTACT_KYC_STATUS_CHANGED("contact_kyc_status_changed", ContactKycStatusChangedData.class),
-    WATCH_LIST_ITEM_CHANGED("watch_list_item_changed", WatchListItemChangedData.class);
+    WATCH_LIST_ITEM_CHANGED("watch_list_item_changed", WatchListItemChangedData.class),
+    ABUSE_SUBMITTED("abuse_submitted", AbuseSubmittedData.class);
 
     private final String label;
     private final Class<?> dataClass;

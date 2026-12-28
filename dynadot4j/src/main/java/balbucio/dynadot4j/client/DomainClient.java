@@ -569,6 +569,20 @@ public class DomainClient extends Client {
         return restore(domainName, null, null);
     }
 
+    /**
+     * Recupera a avaliação completa de um domínio ({@code domain_appraisal}).
+     *
+     * <p>O contrato v2 passou a retornar, além de {@code appraisal_price},
+     * os campos {@code minimum_valuation}, {@code maximum_valuation} e {@code type}.
+     *
+     * @param domainName domínio a avaliar
+     * @return resposta da avaliação numa promessa
+     */
+    public Future<DomainAppraisalResponse> getDomainAppraisalDetails(String domainName) {
+        return requester.get(getPath(domainName + "/appraisal"))
+                .thenApply(response -> response.asClazz(gson, DomainAppraisalResponse.class));
+    }
+
     public Future<String> getDomainAppraisal(String domainName) {
         return requester.get(getPath(domainName + "/appraisal"))
                 .thenApply(response -> response.asClazz(gson, DomainAppraisalResponse.class).getAppraisalPrice());

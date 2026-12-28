@@ -325,7 +325,7 @@ class AftermarketClientTest {
     void getOpenAuctionsShouldSendFiltersIncludingPreAuction() throws Exception {
         DynadotHttpResponse response = gson.fromJson("""
                 {"data":{"auction_detail_info_list":[
-                  {"auction_id":1,"domain_name_utf":"example.com","current_price":"1000","bids":10}
+                  {"auction_id":1,"domain_name_utf":"example.com","current_price":"1000","bids":10,"is_pre_auction":true}
                 ]}}
                 """, DynadotHttpResponse.class);
         when(requester.get(anyString())).thenReturn(CompletableFuture.completedFuture(response));
@@ -340,6 +340,7 @@ class AftermarketClientTest {
         assertEquals(1, auctions.getItems().size());
         assertEquals("example.com", auctions.getItems().get(0).getDomainNameUtf());
         assertEquals(10, auctions.getItems().get(0).getBids());
+        assertTrue(auctions.getItems().get(0).getIsPreAuction());
     }
 
     @Test

@@ -306,4 +306,34 @@ class DynadotClientStubTest {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void clientShouldReadDomainAppraisalDetailsThroughTheStub() throws Exception {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2);
+        try (DynadotStubServer server = DynadotStubServer.start(
+                new DynadotStubServer.Config("127.0.0.1", 0, true, false))) {
+            Dynadot dynadot = new Dynadot(DynadotConfig.builder()
+                    .apiKey("stub")
+                    .apiSecret("stub")
+                    .priceLevel(AccountPriceLevel.REGULAR)
+                    .endpointUrl(server.baseUrl())
+                    .executorService(executor)
+                    .requestThreads(0)
+                    .build());
+
+            var appraisal = dynadot.getDomainClient()
+                    .getDomainAppraisalDetails("example.com")
+                    .get(15, TimeUnit.SECONDS);
+            assertEquals("$100.00", appraisal.getAppraisalPrice());
+            assertEquals("$50.00", appraisal.getMinimumValuation());
+            assertEquals("$150.00", appraisal.getMaximumValuation());
+            assertEquals("normal", appraisal.getType());
+
+            assertEquals("$100.00", dynadot.getDomainClient()
+                    .getDomainAppraisal("example.com")
+                    .get(15, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }

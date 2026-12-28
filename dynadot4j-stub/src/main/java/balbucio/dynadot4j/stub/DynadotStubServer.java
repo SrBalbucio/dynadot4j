@@ -503,7 +503,11 @@ public final class DynadotStubServer implements AutoCloseable {
             }
             case "renew_option", "folders", "push", "accept_push", "restore", "appraisal" -> {
                 if (method.equals("GET") && action.equals("appraisal")) {
-                    sendOk(exchange, new JSONObject().put("appraisal_price", "$100.00"));
+                    sendOk(exchange, new JSONObject()
+                            .put("appraisal_price", "$100.00")
+                            .put("minimum_valuation", "$50.00")
+                            .put("maximum_valuation", "$150.00")
+                            .put("type", "normal"));
                 } else {
                     sendOk(exchange, new JSONObject());
                 }
