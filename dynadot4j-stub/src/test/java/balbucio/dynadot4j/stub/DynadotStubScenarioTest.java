@@ -2,6 +2,7 @@ package balbucio.dynadot4j.stub;
 
 import balbucio.dynadot4j.Dynadot;
 import balbucio.dynadot4j.DynadotConfig;
+import balbucio.dynadot4j.action.DomainForSale;
 import balbucio.dynadot4j.action.DomainRegistration;
 import balbucio.dynadot4j.action.DomainTransfer;
 import balbucio.dynadot4j.exception.DomainRequiresInvestigationException;
@@ -147,6 +148,22 @@ class DynadotStubScenarioTest {
         // a segunda chamada volta ao comportamento normal do stub
         assertNotNull(dynadot.getDomainClient().transferIn(DomainTransfer.create("ratelimited.com").withAuthCode("X")).get(15, TimeUnit.SECONDS));
         assertEquals(2, server.requests("POST", path).size());
+    }
+
+    @Test
+    void scriptedSetForSaleLandingPageFailureShouldSurfaceTheContractedDescription() {
+        server.next("PUT", "/restful/v2/aftermarkets/domains/landing.com/for_sales",
+                DynadotStubServer.Reply.error(500,
+                        "Listing was successful but setting the landing page failed; please wait and try again."));
+
+        ExecutionException failure = assertThrows(ExecutionException.class,
+                () -> dynadot.getAftermarketClient().setForSale(DomainForSale.create("landing.com")
+                        .withForSaleType("marketplace")
+                        .withListingType("buy_now")
+                        .withDescription("x")).get(15, TimeUnit.SECONDS));
+        DynadotHttpException error = (DynadotHttpException) failure.getCause();
+        assertEquals(500, error.getStatusCode());
+        assertTrue(error.getMessage().contains("setting the landing page failed"));
     }
 
     @Test

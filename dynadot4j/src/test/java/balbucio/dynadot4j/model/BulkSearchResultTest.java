@@ -38,10 +38,12 @@ class BulkSearchResultTest {
     }
 
     @Test
-    void shouldHandleExtendedFields() {
-        BulkSearchResult result = new BulkSearchResult("example.com", "Yes", "No", List.of(), "no error", "registry", "high");
-        assertEquals("no error", result.getDetailsErrorMessage());
-        assertEquals("registry", result.getSource());
-        assertEquals("high", result.getConfidence());
+    void shouldHandleAllArgsConstructorWithDetailsErrorMessage() {
+        BulkSearchResult result = new BulkSearchResult("example.com", "Yes", "No", List.of(), "busy");
+        assertEquals("example.com", result.getDomainName());
+        assertTrue(result.isAvailable());
+        assertFalse(result.isPremium());
+        assertTrue(result.getPriceList().isEmpty());
+        assertEquals("busy", result.getDetailsErrorMessage());
     }
 }

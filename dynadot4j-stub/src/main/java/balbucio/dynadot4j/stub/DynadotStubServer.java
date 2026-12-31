@@ -781,8 +781,6 @@ public final class DynadotStubServer implements AutoCloseable {
                 .put("available", taken ? "no" : "Yes")
                 .put("premium", "no")
                 .put("show_price", "yes")
-                .put("source", "registry")
-                .put("confidence", "high")
                 .put("price_list", priceList(domain, currency));
     }
 

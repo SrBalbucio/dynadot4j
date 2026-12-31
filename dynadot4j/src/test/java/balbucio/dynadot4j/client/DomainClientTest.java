@@ -127,10 +127,10 @@ class DomainClientTest {
     }
 
     @Test
-    void searchBulkShouldExposeSourceAndConfidenceWithoutTimeoutParameter() throws Exception {
+    void searchBulkShouldParseDetailsErrorMessageWithoutTimeoutParameter() throws Exception {
         DynadotHttpResponse response = gson.fromJson("""
                 {"data":{"domain_result_list":[
-                  {"domain_name":"test.com","available":"Yes","source":"registry","confidence":"high"},
+                  {"domain_name":"test.com","available":"Yes"},
                   {"domain_name":"test.net","details_error_message":"busy"}
                 ]}}
                 """, DynadotHttpResponse.class);
@@ -140,8 +140,7 @@ class DomainClientTest {
 
         verify(requester).get(pathCaptor.capture());
         assertFalse(pathCaptor.getValue().contains("timeout="));
-        assertEquals("registry", results.get(0).getSource());
-        assertEquals("high", results.get(0).getConfidence());
+        assertTrue(results.get(0).isAvailable());
         assertEquals("busy", results.get(1).getDetailsErrorMessage());
     }
 

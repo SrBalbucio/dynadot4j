@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DynadotStubServerTest {
@@ -30,6 +31,8 @@ class DynadotStubServerTest {
             assertEquals("no", results.getJSONObject(1).getString("available"));
             assertEquals("0/1 year", results.getJSONObject(0)
                     .getJSONArray("price_list").getJSONObject(0).getString("unit"));
+            assertFalse(results.getJSONObject(0).has("source"));
+            assertFalse(results.getJSONObject(0).has("confidence"));
         }
     }
 
